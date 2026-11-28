@@ -164,6 +164,9 @@ All routes use `/api/settings/v1`.
 | `DELETE` | `/workspaces/{workspace_id}/{key}` | Remove a Workspace override |
 | `GET` | `/feature-flags` | List effective flags |
 | `PATCH` | `/feature-flags/{code}` | Update global or Workspace flag |
+| `GET` | `/me/tool-preferences/gh` | Read current User gh CLI preference |
+| `PATCH` | `/me/tool-preferences/gh` | Update current User gh CLI preference |
+| `DELETE` | `/me/tool-preferences/gh` | Reset current User preference to default |
 | `POST` | `/snapshots` | Create a validated Review Job snapshot |
 
 Read response shape:
@@ -264,7 +267,7 @@ Keys with relationships to Provider, Prompt, Skill, GitHub, or Model resources u
 
 ## 14. Managed gh CLI runtime
 
-The application can install and update gh CLI online through a managed Tool Runtime, not through arbitrary shell scripts.
+The application can install and update gh CLI online through a managed Tool Runtime, not through arbitrary shell scripts. The binary pool is global, but each User has an independent `user_tool_preferences` row controlling enablement, preferred succeeded version, and auto-update. Request identity comes from authentication context, never from a client-supplied User ID.
 
 ### Installation flow
 

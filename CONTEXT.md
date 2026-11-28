@@ -88,6 +88,10 @@ _Avoid_: Plugin, dependency, toolchain
 One recorded attempt to install, update, or roll back a Managed Tool Runtime version.
 _Avoid_: Download, package install, upgrade
 
+**User Tool Preference**:
+A user-owned choice to enable or disable a Managed Tool Runtime, select a preferred installed version, and control automatic updates without changing the shared binary pool.
+_Avoid_: User setting, tool config, installation
+
 **Feature Flag**:
 A controlled capability switch whose state and rollout reason are stored in Nexa Settings.
 _Avoid_: Toggle, environment variable, kill switch

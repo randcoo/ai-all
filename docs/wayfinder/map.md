@@ -24,6 +24,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 - [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed.
 - [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
 - [Choose Settings resource and precedence model](tickets/choose-settings-resource-model.md): A global Registry-driven Settings module, explicit Global/Workspace precedence, independent Feature Flags, dedicated encrypted Credential resources, optimistic API contract, menu control, and managed gh CLI runtime is fixed.
+- [Choose managed gh CLI installation state machine and API](tickets/choose-managed-gh-cli-installation.md): A shared verified binary pool with per-user preferences, bounded Installation states, official-release-only updates, atomic activation, audit logs, retention, and rollback is fixed.
 
 ## Not yet specified
 
@@ -39,6 +40,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 - Runtime switching between SQLite and PostgreSQL.
 - Multi-Pod HPA, distributed Worker leases, and complex cross-Pod coordination for MVP.
 - External Secret Manager integration; the first version uses application-level envelope encryption with one deployment master key.
+- Per-user physical gh CLI installations, custom download URLs, arbitrary install scripts, and third-party tool marketplaces.
 - GitHub organization administration or permissions beyond repository Contents and Pull Requests.
 - PostgreSQL Row-Level Security policies in MVP; Workspace scoping is enforced in the data-access layer and RLS remains a later hardening step.
 - General business modules such as Works Bot, Message Platform, and Graphify; only their shared database boundary is considered.

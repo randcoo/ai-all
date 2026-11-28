@@ -171,6 +171,11 @@ erDiagram
     github_installations ||--o{ workspace_github_installations : serves
     workspaces ||--o{ workspace_github_installations : binds
     github_installations ||--o{ github_webhook_events : emits
+    tool_runtimes ||--o{ tool_installations : records
+    tool_installations ||--o{ tool_installation_events : logs
+    users ||--o{ user_tool_preferences : chooses
+    tool_runtimes ||--o{ user_tool_preferences : offers
+    tool_installations ||--o{ user_tool_preferences : prefers
 ```
 
 ### `integrations.provider_catalog`
@@ -239,6 +244,61 @@ Partial unique index: one primary Installation per Workspace.
 | `error` | `text` | |
 
 Unique: `delivery_id`. Index: `(status, received_at)`.
+
+### `integrations.tool_runtimes`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `tool_code` | `text` PK | `gh` |
+| `status` | `text` | CHECK: `image_fallback`, `active`, `updating`, `degraded` |
+| `active_installation_id` | `uuid` FK → `tool_installations.id` | Null for image fallback |
+| `image_fallback_version` | `text` | Preinstalled image version |
+| `auto_opt_in` | `boolean` | Default for new User preferences |
+| `auto_update_enabled` | `boolean` | Global policy |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+### `integrations.tool_installations`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `tool_code` | `text` FK → `tool_runtimes.tool_code` | |
+| `version` | `text` | Semver |
+| `operation` | `text` | CHECK: `install`, `update`, `rollback` |
+| `status` | `text` | CHECK: `queued`, `running`, `succeeded`, `failed` |
+| `phase` | `text` | CHECK: `download`, `verify`, `extract`, `activate`, `self_check` |
+| `source`, `checksum` | `text` | Approved source and verified checksum |
+| `requested_by` | `uuid` FK → `users.id` | Owner/Admin or system |
+| `error_code`, `error_message` | `text` | Sanitized failure details |
+| `queued_at`, `started_at`, `finished_at` | `timestamptz` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Partial unique index: one `queued/running` Installation per tool.
+
+### `integrations.tool_installation_events`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `installation_id` | `uuid` FK → `tool_installations.id` | `ON DELETE CASCADE` |
+| `sequence` | `integer` | Unique per Installation |
+| `level` | `text` | CHECK: `info`, `warning`, `error` |
+| `code`, `message` | `text` | Sanitized event details |
+| `metadata` | `jsonb` | No Secret values |
+| `created_at` | `timestamptz` | |
+
+### `integrations.user_tool_preferences`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `user_id` | `uuid` FK → `users.id` | Composite PK |
+| `tool_code` | `text` FK → `tool_runtimes.tool_code` | Composite PK |
+| `enabled` | `boolean` | User choice |
+| `preferred_installation_id` | `uuid` FK → `tool_installations.id` | Succeeded version only |
+| `auto_update` | `boolean` | User choice subject to global policy |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+User identity is always resolved from authentication context. Generic Settings do not store these preferences.
 
 ## 6. Agent Runner relationships
 
