@@ -15,6 +15,7 @@ def _disable_workers(monkeypatch) -> None:
     monkeypatch.setattr(main, "API_KEY", "test-key")
     monkeypatch.setattr(security, "API_KEY", "test-key")
     monkeypatch.setattr(main, "WORKER_ENABLED", False)
+    monkeypatch.setattr(main, "GITHUB_POLL_ENABLED", False)
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(main, "requeue_running_jobs", lambda: None)
     monkeypatch.setattr(main, "recover_interrupted_publications", lambda: None)
@@ -109,6 +110,46 @@ def test_admin_lists_jobs(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"jobs": [{"id": "job-1"}]}
+
+
+def test_admin_poll_requires_api_key(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+
+    with TestClient(main.app) as client:
+        response = client.post(f"{API_PREFIX}/admin/poll")
+
+    assert response.status_code == 401
+
+
+def test_admin_poll_returns_repository_results(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+    monkeypatch.setattr(
+        router,
+        "poll_configured_repositories",
+        lambda: [{"repository": "randcoo/ai-factory", "status": "polled", "queued": 1}],
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            f"{API_PREFIX}/admin/poll",
+            headers={"X-API-Key": "test-key"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["queued"] == 1
+
+
+def test_admin_poll_reports_missing_configuration(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+    monkeypatch.setattr(router, "poll_configured_repositories", lambda: [])
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            f"{API_PREFIX}/admin/poll",
+            headers={"X-API-Key": "test-key"},
+        )
+
+    assert response.status_code == 409
 
 
 def test_admin_returns_job_detail_with_findings(monkeypatch) -> None:

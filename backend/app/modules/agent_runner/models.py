@@ -14,7 +14,7 @@ class ReviewRequest(BaseModel):
     head_sha: str | None = Field(None, pattern=_SHA_PATTERN)
     mode: Literal["standard", "custom"] = "standard"
     custom_prompt: str | None = Field(None, max_length=20_000)
-    source: Literal["api", "github_webhook"] = "api"
+    source: Literal["api", "github_webhook", "github_poll"] = "api"
     comment_enabled: bool = False
 
     @model_validator(mode="after")

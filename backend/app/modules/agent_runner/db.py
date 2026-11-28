@@ -64,6 +64,23 @@ CREATE TABLE IF NOT EXISTS idempotency (
     job_id TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS poll_state (
+    repository TEXT PRIMARY KEY,
+    etag TEXT,
+    page_state TEXT,
+    last_polled_at TEXT,
+    backoff_until TEXT,
+    last_status INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS pull_request_state (
+    repository TEXT NOT NULL,
+    pr_number INTEGER NOT NULL,
+    head_sha TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (repository, pr_number)
+);
 """
 
 
@@ -100,6 +117,11 @@ def init_db() -> None:
                 connection.execute(
                     f"ALTER TABLE jobs ADD COLUMN {column} {definition}"
                 )
+        poll_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(poll_state)")
+        }
+        if "page_state" not in poll_columns:
+            connection.execute("ALTER TABLE poll_state ADD COLUMN page_state TEXT")
 
 
 def create_job(payload: ReviewRequest, idempotency_key: str | None = None) -> str:
@@ -539,3 +561,63 @@ def recover_interrupted_publications() -> None:
         )
     for row in rows:
         refresh_job_review_status(row["job_id"])
+
+
+def get_poll_state(repository: str) -> dict | None:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM poll_state WHERE repository = ?",
+            (repository,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def update_poll_state(repository: str, **fields) -> None:
+    allowed = {"etag", "page_state", "last_polled_at", "backoff_until", "last_status"}
+    values = {key: value for key, value in fields.items() if key in allowed}
+    if not values:
+        return
+    assignments = ", ".join(f"{key} = ?" for key in values)
+    with _connect() as connection:
+        connection.execute(
+            f"""
+            INSERT INTO poll_state (repository, {', '.join(values)})
+            VALUES (?, {', '.join('?' for _ in values)})
+            ON CONFLICT(repository) DO UPDATE SET
+                {', '.join(f'{key} = excluded.{key}' for key in values)}
+            """,
+            (repository, *values.values()),
+        )
+
+
+def get_pr_head(repository: str, pr_number: int) -> str | None:
+    with _connect() as connection:
+        row = connection.execute(
+            """
+            SELECT head_sha FROM pull_request_state
+            WHERE repository = ? AND pr_number = ?
+            """,
+            (repository, pr_number),
+        ).fetchone()
+    return row["head_sha"] if row is not None else None
+
+
+def replace_pull_request_states(
+    repository: str,
+    states: list[tuple[int, str]],
+) -> None:
+    now = _now()
+    with _connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "DELETE FROM pull_request_state WHERE repository = ?",
+            (repository,),
+        )
+        connection.executemany(
+            """
+            INSERT INTO pull_request_state (
+                repository, pr_number, head_sha, updated_at
+            ) VALUES (?, ?, ?, ?)
+            """,
+            [(repository, number, head_sha, now) for number, head_sha in states],
+        )

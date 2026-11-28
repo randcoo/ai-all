@@ -1,31 +1,32 @@
 # 自我辩论记录：Remote PR Review 闭环
 
-日期：2026-11-27
+日期：2026-11-28
 
 ## 第 1 轮：是否必须引入 `gh` CLI？
 
-**正方：使用 `gh` CLI**
+**正方：使用 `gh` CLI 轮询和发布**
 
-- `gh auth login` 可以统一管理 GitHub 登录态。
-- `gh pr view`、`gh pr comment`、`gh api` 能减少手写 REST 请求。
-- 对本地开发者更直观。
+- 当前环境无法使用 GitHub Webhook，只能主动轮询。
+- `gh api --include` 能直接获得 ETag、RateLimit 和 Retry-After headers。
+- 认证、分页和 API 调用由同一工具链处理，减少手写 HTTP 客户端。
+- inline comment 可以精确提交 `commit_id`、`path`、`line`、`side`。
 
-**反方：不把 `gh` CLI 作为服务运行时依赖**
+**反方：继续使用 `git` + 标准库 REST 客户端**
 
-- 当前需求是拉取 PR 代码并回写 inline comment，`git` + Fine-grained PAT + GitHub REST API 已足够。
-- 服务运行在容器中，额外安装 `gh` 会增加镜像体积、认证状态管理和升级成本。
-- 当前环境实际没有 `gh`，但现有 `git clone/fetch` 方案已经可以工作。
-- REST API 能精确控制 inline comment 的 `commit_id`、`path`、`line`、`side`，更适合程序化发布。
+- 减少镜像体积和运行时工具。
+- 不依赖 `gh` 的退出码和输出格式。
+- 早期 Webhook 方案确实不需要高频轮询。
 
 **结论**
 
-- 服务运行时**不要求**安装 `gh` CLI。
-- 继续使用 `git` 拉取代码，使用标准库 `urllib` 调用 GitHub REST API。
-- `gh` 仅作为开发者的可选本地工具，不进入关键路径。
+- 最终需求明确不使用 Webhook，因此运行时必须安装 `gh` CLI。
+- 使用 REST core API 低频轮询 open PR，不使用 Search API。
+- SQLite 保存逐页 ETag、页面快照、Head SHA 和退避状态；304 不重复入队。
+- 真实测试发现 `gh api --include` 对 304/4xx 返回非零退出码，因此保留 HTTP 响应交给业务层判断，而不是统一视为调用失败。
 
 ## 第 2 轮：Review 结果用 Markdown 还是结构化 Findings？
 
-**正方：直接保存 Codex 输出的 Markdown**
+**正方：直接保存模型输出的 Markdown**
 
 - 实现简单，展示成本低。
 - 不依赖模型严格遵守 JSON。
@@ -39,9 +40,10 @@
 
 **结论**
 
-- 使用 `codex exec --output-schema` 生成结构化 JSON。
-- 同时保留原始 JSON 结果用于审计和展示。
+- 使用 Qoder CLI 非交互执行，通过 Prompt 和 Schema 约束内层 JSON。
+- Qoder 不保证 JSON Schema 强制输出，因此先解析外层 `--output-format json` envelope，再校验文本 `result` 中的 StructuredReview。
 - Schema 校验失败时任务标记为失败，不发布任何评论。
+- 工具允许列表不等于文件系统边界；可信 `PreToolUse` Hook 负责阻断仓库外路径，克隆后还会拒绝逃逸符号链接。
 - 旧任务没有结构化 findings 时，后台仍展示原始结果，但不可直接发布 inline comment。
 
 ## 第 3 轮：高风险意见自动发布，还是全部人工审核？
@@ -69,10 +71,10 @@
 ## 最终闭环
 
 ```text
-GitHub Webhook
+GitHub CLI 轮询（ETag / 304 / Head SHA / 限流退避）
   -> 创建 Review Job
   -> Worker 拉取 PR Head
-  -> Codex 输出结构化 Findings
+  -> Qoder 输出结构化 Findings
   -> 后台展示 PR / 进度 / P 等级 / Findings
   -> 人类编辑并 Approve / Reject
   -> 仅发布 Approved Findings

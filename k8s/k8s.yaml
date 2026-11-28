@@ -46,7 +46,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: api
-          image: nexa:latest
+          image: nexa:qoder-poll
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -64,21 +64,31 @@ spec:
                 secretKeyRef:
                   name: nexa-secrets
                   key: github-token
-            - name: GITHUB_WEBHOOK_SECRET
+            - name: QODER_PERSONAL_ACCESS_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: nexa-secrets
-                  key: webhook-secret
+                  key: qoder-token
             - name: SQLITE_PATH
               value: /data/nexa.db
-            - name: CODEX_HOME
-              value: /data/codex
+            - name: QODER_CONFIG_DIR
+              value: /data/qoder
             - name: WORK_ROOT
               value: /tmp/nexa
             - name: WORKER_THREADS
               value: "2"
             - name: WORKER_ENABLED
               value: "1"
+            - name: GITHUB_POLL_ENABLED
+              value: "1"
+            - name: GITHUB_POLL_REPOSITORIES
+              value: randcoo/ai-factory
+            - name: GITHUB_POLL_INTERVAL_SECONDS
+              value: "300"
+            - name: GITHUB_POLL_BACKOFF_SECONDS
+              value: "900"
+            - name: QODER_MAX_TURNS
+              value: "20"
             - name: COMMAND_TIMEOUT_SECONDS
               value: "900"
             - name: PUBLIC_BASE_URL

@@ -16,7 +16,8 @@ describe("Nexa interactive demo", () => {
     expect(
       await screen.findByRole("heading", { name: "PR Reviews" }),
     ).toBeInTheDocument();
-    expect((await screen.findAllByText("openai/codex")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("randcoo/ai-factory")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("GitHub polling")).toBeInTheDocument();
 
     const title = await screen.findByRole("heading", {
       name: "Validate token expiry before refreshing",

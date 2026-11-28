@@ -8,12 +8,13 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
-from app.core.config import API_KEY, CORS_ORIGINS, WORKER_ENABLED
+from app.core.config import API_KEY, CORS_ORIGINS, GITHUB_POLL_ENABLED, WORKER_ENABLED
 from app.modules.agent_runner.db import (
     init_db,
     recover_interrupted_publications,
     requeue_running_jobs,
 )
+from app.modules.agent_runner.polling import start_poller, stop_poller
 from app.modules.agent_runner.worker import start_workers, stop_workers
 
 
@@ -25,9 +26,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     requeue_running_jobs()
     recover_interrupted_publications()
     workers = start_workers() if WORKER_ENABLED else None
+    poller = start_poller() if GITHUB_POLL_ENABLED else None
     try:
         yield
     finally:
+        if poller:
+            stop_poller(*poller)
         if workers:
             stop_workers(*workers)
 

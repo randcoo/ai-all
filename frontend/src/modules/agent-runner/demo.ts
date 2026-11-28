@@ -72,13 +72,13 @@ function seedJobs(): ReviewJobDetail[] {
     job({
       id: "11111111-1111-4111-8111-111111111111",
       request: {
-        repository: "openai/codex",
-        pr_number: 7825,
+        repository: "randcoo/ai-factory",
+        pr_number: 1,
         base_branch: "main",
         head_sha: "a".repeat(40),
         mode: "standard",
         custom_prompt: null,
-        source: "github_webhook",
+        source: "github_poll",
         comment_enabled: false,
       },
       summary:
@@ -118,7 +118,7 @@ function seedJobs(): ReviewJobDetail[] {
           status: "published",
           github_comment_id: 912345,
           github_comment_url:
-            "https://github.com/openai/codex/pull/7825#discussion_r912345",
+            "https://github.com/randcoo/ai-factory/pull/1#discussion_r912345",
           body: "The new retry policy is not documented, so clients cannot tell whether a failed refresh is safe to retry.",
           suggestion: "Add a short section describing retryable status codes and backoff.",
         }),
@@ -182,7 +182,7 @@ function seedJobs(): ReviewJobDetail[] {
         head_sha: "c".repeat(40),
         mode: "standard",
         custom_prompt: null,
-        source: "github_webhook",
+        source: "github_poll",
         comment_enabled: false,
       },
       summary: null,
@@ -200,7 +200,7 @@ function seedJobs(): ReviewJobDetail[] {
         head_sha: "d".repeat(40),
         mode: "standard",
         custom_prompt: null,
-        source: "github_webhook",
+        source: "github_poll",
         comment_enabled: false,
       },
       summary: null,

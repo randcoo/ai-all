@@ -75,5 +75,5 @@ def parse_structured_review(raw_output: str) -> StructuredReview:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ValueError("Codex output is not valid JSON") from exc
+        raise ValueError("Qoder output is not valid JSON") from exc
     return StructuredReview.model_validate(payload)

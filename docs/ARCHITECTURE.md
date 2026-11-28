@@ -16,11 +16,13 @@ backend/app/
       router.py               Agent Runner HTTP API
       models.py               请求模型
       reviews.py              Finding Schema 与解析
-      review_schema.json      Codex JSON Schema
-      tasks.py                git/Codex 执行
+      review_schema.json      Qoder Review JSON Schema
+      tasks.py                git/Qoder 执行
+      qoder_path_guard.py     Qoder 只读工具仓库路径约束
       worker.py               两个内置 Worker
-      db.py                   SQLite 队列与状态机
-      github.py               Webhook 验签与 GitHub API
+      db.py                   SQLite 队列、轮询状态与状态机
+      github.py               gh CLI、ETag/限流解析与评论发布
+      polling.py              GitHub PR 轮询与 head SHA 去重
       publication.py          人工批准后的 inline 发布
 ```
 
@@ -62,7 +64,7 @@ frontend/tests/                前端测试
 
 ## 4. 人工审核发布
 
-1. Codex 生成结构化 findings，全部保存为 `pending`。
+1. Qoder 生成结构化 findings，全部保存为 `pending`。
 2. 人类编辑、批准或拒绝。
 3. 发布接口只 Claim `approved` findings，并原子转换为 `publishing`。
 4. 每条 finding 独立调用 GitHub inline comment API。
@@ -78,10 +80,13 @@ Kubernetes Deployment (replicas=1, Recreate)
   Nexa container
     FastAPI / React static assets
     SQLite on PVC
-    Codex CLI
+    Qoder CLI + GitHub CLI
+    GitHub PR poller（ETag / 304 / head SHA / 限流退避）
     2 Worker threads
         |
         +--> GitHub git/API
 ```
 
-容器以非 Root 用户运行。Codex 使用 bubblewrap 沙箱，GitHub Token 通过 K8s Secret 注入。
+容器以非 Root 用户运行。后端以固定参数生成 PR diff，Qoder 仅使用 Read/Grep/Glob，不获得 Bash 权限；可信 `PreToolUse` Hook 拒绝仓库外路径，克隆后还会拒绝任何逃逸仓库的符号链接。GitHub Token 通过 K8s Secret 注入。Qoder 不接收 GitHub/API 密钥，`gh` 不接收 Qoder PAT。
+
+轮询状态保存在 SQLite：`poll_state` 保存分页 ETag、页面快照、最后状态与退避时间，`pull_request_state` 保存每个 open PR 的 Head SHA。确认空尾页后会清理前页链接并剪枝旧页面快照。评论发布仍必须等待人工批准。

@@ -5,7 +5,8 @@ test("human approval publishes only approved findings", async ({ page }) => {
   await page.goto("/?demo=1");
 
   await expect(page.getByRole("heading", { name: "PR Reviews" })).toBeVisible();
-  await expect(page.getByText("openai/codex").first()).toBeVisible();
+  await expect(page.getByText("randcoo/ai-factory").first()).toBeVisible();
+  await expect(page.getByText("GitHub polling")).toBeVisible();
 
   const finding = page.locator("article").filter({
     hasText: "Validate token expiry before refreshing",

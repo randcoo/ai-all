@@ -2,9 +2,7 @@ import hashlib
 import hmac
 import json
 import os
-import urllib.error
-import urllib.request
-from urllib.parse import quote
+import subprocess
 
 _MAX_COMMENT_LENGTH = 60_000
 
@@ -23,8 +21,78 @@ def verify_webhook_signature(
         raise ValueError("Invalid webhook signature")
 
 
+def _gh_environment() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in (
+        "API_KEY",
+        "QODER_PERSONAL_ACCESS_TOKEN",
+        "GITHUB_WEBHOOK_SECRET",
+    ):
+        env.pop(key, None)
+    env["GH_PROMPT_DISABLED"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def _run_gh(
+    args: list[str],
+    input_text: str | None = None,
+    *,
+    allow_http_status: bool = False,
+) -> str:
+    process = subprocess.run(
+        ["gh", *args],
+        input=input_text,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=_gh_environment(),
+    )
+    if process.returncode != 0:
+        if allow_http_status and process.stdout.startswith("HTTP/"):
+            return process.stdout
+        message = (process.stderr or process.stdout).strip()
+        raise RuntimeError(f"gh api failed: {message[-2000:]}")
+    return process.stdout
+
+
+def github_api(
+    endpoint: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+    headers: dict[str, str] | None = None,
+    include_response: bool = False,
+) -> tuple[int, dict[str, str], str]:
+    args = ["api", "--method", method]
+    if include_response:
+        args.append("--include")
+    for name, value in (headers or {}).items():
+        args.extend(["--header", f"{name}: {value}"])
+    input_text = None
+    if payload is not None:
+        args.extend(["--input", "-"])
+        input_text = json.dumps(payload, ensure_ascii=False)
+    args.append(endpoint)
+    output = _run_gh(args, input_text, allow_http_status=include_response)
+    if not include_response:
+        return 200, {}, output
+
+    head, separator, body = output.partition("\n\n")
+    if not separator:
+        raise RuntimeError("gh api returned malformed response headers")
+    lines = head.splitlines()
+    status = int(lines[0].split()[1])
+    response_headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        if name:
+            response_headers[name.strip().lower()] = value.strip()
+    return status, response_headers, body
+
+
 def _build_comment_body(result: str) -> str:
-    prefix = "## Codex PR Review\n\n"
+    prefix = "## Qoder PR Review\n\n"
     suffix = "\n\n<!-- nexa-agent-runner:review -->"
     truncation_notice = "\n\n_Review truncated._"
     available = (
@@ -40,42 +108,15 @@ def post_pull_request_comment(
     pr_number: int,
     result: str,
 ) -> str:
-    token = os.getenv("GITHUB_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("GITHUB_TOKEN is required to post PR comments")
-
-    url = (
-        "https://api.github.com/repos/"
-        f"{quote(repository, safe='/')}/issues/{pr_number}/comments"
-    )
-    body = json.dumps(
-        {"body": _build_comment_body(result)},
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
+    _, _, output = github_api(
+        f"repos/{repository}/issues/{pr_number}/comments",
         method="POST",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "nexa-agent-runner",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
+        payload={"body": _build_comment_body(result)},
     )
-
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:2000]
-        raise RuntimeError(f"GitHub API returned {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"GitHub API request failed: {exc.reason}") from exc
+        payload = json.loads(output)
     except json.JSONDecodeError as exc:
         raise RuntimeError("GitHub API returned invalid JSON") from exc
-
     comment_url = payload.get("html_url")
     if not comment_url:
         raise RuntimeError("GitHub API response did not include html_url")
@@ -107,48 +148,21 @@ def post_pull_request_inline_comment(
     side: str,
     body: str,
 ) -> dict:
-    token = os.getenv("GITHUB_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("GITHUB_TOKEN is required to post PR comments")
-
-    url = (
-        "https://api.github.com/repos/"
-        f"{quote(repository, safe='/')}/pulls/{pr_number}/comments"
-    )
-    request_body = json.dumps(
-        {
+    _, _, output = github_api(
+        f"repos/{repository}/pulls/{pr_number}/comments",
+        method="POST",
+        payload={
             "body": body,
             "commit_id": commit_id,
             "path": path,
             "line": line,
             "side": side,
         },
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=request_body,
-        method="POST",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "nexa-agent-runner",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
     )
-
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:2000]
-        raise RuntimeError(f"GitHub API returned {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"GitHub API request failed: {exc.reason}") from exc
+        payload = json.loads(output)
     except json.JSONDecodeError as exc:
         raise RuntimeError("GitHub API returned invalid JSON") from exc
-
     if not payload.get("id") or not payload.get("html_url"):
         raise RuntimeError("GitHub API response is missing comment id or html_url")
     return {"id": payload["id"], "html_url": payload["html_url"]}

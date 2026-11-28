@@ -22,7 +22,7 @@ export interface ReviewRequest {
   head_sha: string | null;
   mode: "standard" | "custom";
   custom_prompt: string | null;
-  source: "api" | "github_webhook";
+  source: "api" | "github_webhook" | "github_poll";
   comment_enabled: boolean;
 }
 

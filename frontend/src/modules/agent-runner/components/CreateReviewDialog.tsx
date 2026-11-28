@@ -62,7 +62,7 @@ export function CreateReviewDialog({
   return (
     <Modal
       title="Create a PR review"
-      description="Queue a structured Codex review. Findings will wait for human approval."
+      description="Queue a structured Qoder review. Findings will wait for human approval."
       onClose={onClose}
       wide
     >
@@ -73,7 +73,7 @@ export function CreateReviewDialog({
             <input
               value={repository}
               onChange={(event) => setRepository(event.target.value)}
-              placeholder="openai/codex"
+              placeholder="randcoo/ai-factory"
               autoFocus
               required
             />
@@ -85,7 +85,7 @@ export function CreateReviewDialog({
               min="1"
               value={prNumber}
               onChange={(event) => setPrNumber(event.target.value)}
-              placeholder="7825"
+              placeholder="1"
               required
             />
           </label>

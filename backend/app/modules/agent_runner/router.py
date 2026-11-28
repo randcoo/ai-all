@@ -15,6 +15,7 @@ from app.modules.agent_runner.db import (
 )
 from app.modules.agent_runner.github import verify_webhook_signature
 from app.modules.agent_runner.models import ReviewRequest
+from app.modules.agent_runner.polling import poll_configured_repositories
 from app.modules.agent_runner.publication import (
     publish_approved_findings,
     retry_and_publish_failed_findings,
@@ -122,6 +123,14 @@ def read_review(
     if record is None:
         raise HTTPException(status_code=404, detail="Review not found")
     return record
+
+
+@router.post("/admin/poll")
+def admin_pull_requests(_: None = Depends(require_api_key)) -> dict:
+    results = poll_configured_repositories()
+    if not results:
+        raise HTTPException(status_code=409, detail="GitHub polling is not configured")
+    return {"results": results}
 
 
 @router.get("/admin/jobs")

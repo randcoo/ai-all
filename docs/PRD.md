@@ -1,11 +1,11 @@
 # Nexa Agent Runner — 人工审核闭环 PRD
 
-版本：0.2（Nexa 平台模块 / Demo）
-日期：2026-11-27
+版本：0.3（Qoder Review / GitHub CLI 轮询）
+日期：2026-11-28
 
 ## 1. 背景
 
-Nexa 是一个可扩展的智能助手平台。第一个业务模块 `agent-runner` 负责远程执行 Codex PR Review，并将模型输出转化为可审核、可发布的结构化 findings。
+Nexa 是一个可扩展的智能助手平台。第一个业务模块 `agent-runner` 负责远程执行 Qoder PR Review，并将模型输出转化为可审核、可发布的结构化 findings。
 
 自动把整段模型结果发布为 PR Comment 存在三个问题：
 
@@ -30,8 +30,8 @@ Nexa 是一个可扩展的智能助手平台。第一个业务模块 `agent-runn
 - 不自动修改 PR 代码。
 - 不自动批准、拒绝、合并 PR。
 - 不在 MVP 中实现多副本部署。
-- 不实现 GitHub App，使用 Fine-grained PAT。
-- 不强制要求 `gh` CLI；`git` + GitHub REST API 已足够。
+- 不实现 GitHub App，使用 GitHub Token。
+- 运行时必须使用 `gh` CLI 轮询和发布；不依赖 GitHub Webhook。
 - 不实现复杂组织级权限，MVP 使用 API Key 保护 API。
 
 ## 4. 用户与场景
@@ -51,7 +51,8 @@ Nexa 是一个可扩展的智能助手平台。第一个业务模块 `agent-runn
 
 ### 4.3 Service Operator
 
-- 配置 `API_KEY`、`GITHUB_TOKEN`、`GITHUB_WEBHOOK_SECRET`。
+- 配置 `API_KEY`、`GITHUB_TOKEN`、`QODER_PERSONAL_ACCESS_TOKEN`。
+- 配置 `GITHUB_POLL_REPOSITORIES`、轮询间隔和限流退避时间。
 - 查看任务失败、Review 失败和评论发布失败。
 - 通过 K8s Secret 管理凭据。
 
@@ -60,20 +61,23 @@ Nexa 是一个可扩展的智能助手平台。第一个业务模块 `agent-runn
 | 能力 | 方案 | 是否需要 `gh` |
 | --- | --- | --- |
 | 拉取仓库和 PR Head | `git clone` + `git fetch refs/pull/<n>/head` | 否 |
-| 调用 GitHub API | Python 标准库 `urllib.request` | 否 |
-| 创建 inline comment | `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments` | 否 |
-| 本地手工排障 | 可选使用 `gh` | 可选 |
+| 轮询 open PR | `gh api` + ETag / 304 / Head SHA 去重 | 是 |
+| 限流保护 | RateLimit headers、Reset、Retry-After 与 SQLite 退避 | 是 |
+| 创建 inline comment | `gh api POST /repos/{owner}/{repo}/pulls/{pull_number}/comments` | 是 |
+| Review 生成 | Qoder CLI 非交互模式 | 否 |
 
 `GITHUB_TOKEN` 需要：
 
 - 私有仓库：Contents: Read。
 - 发布评论：Pull requests: Write。
-- Public 仓库拉取代码可以不授权，但发布评论仍需要 token。
+- Public 仓库拉取代码可以不授权，但轮询和发布评论仍需要有效凭据。
+
+轮询默认每 300 秒扫描每个仓库的全部 open PR，每页最多 100 条并跟随 `Link: rel="next"`，使用 REST core API 而非 Search API。主限流和次级限流都触发持久化退避，避免持续消耗额度。
 
 ## 6. 架构
 
 ```text
-GitHub Webhook / API
+GitHub CLI 轮询 / 手工 API
         |
         v
 FastAPI modular monolith
@@ -81,17 +85,17 @@ FastAPI modular monolith
   app/api          聚合路由
   app/modules/agent_runner
         |
-        +--> SQLite WAL 队列（BEGIN IMMEDIATE）
+        +--> SQLite WAL 队列与轮询状态（BEGIN IMMEDIATE）
         |
         +--> 两个 Worker 线程
         |      -> git clone/fetch PR head
-        |      -> codex exec --output-schema
-        |      -> 校验并保存 StructuredReview
+        |      -> qoder --print --output-format json
+        |      -> 解析外层传输 JSON，校验内层 StructuredReview
         |
         +--> 人工审核 API
                -> 编辑 / Approve / Reject
                -> 发布 approved findings
-               -> GitHub inline comments
+               -> gh api GitHub inline comments
 
 React + TypeScript Console
   platform shell
@@ -103,6 +107,7 @@ React + TypeScript Console
 
 - `running` Job 重新入队。
 - `publishing` Finding 标记为失败，等待人工重试。
+- ETag、PR Head SHA 和限流退避时间继续保留。
 - 已发布 Finding 保留 GitHub Comment ID/URL，不重复发布。
 
 ## 7. 闭环状态机
@@ -114,8 +119,8 @@ queued -> running -> completed
                   -> failed
 ```
 
-- `completed` 表示 Codex 已成功生成结构化 Review。
-- `failed` 表示克隆、Codex 调用或结构化输出校验失败。
+- `completed` 表示 Qoder 已成功生成结构化 Review。
+- `failed` 表示克隆、Qoder 调用或结构化输出校验失败。
 - 发布失败不改变 Job 的 `completed` 状态。
 
 ### 7.2 Finding 状态
@@ -138,7 +143,7 @@ pending -> approved -> publishing -> published
 
 ## 8. Review 输出 Schema
 
-Codex 使用 `codex exec --output-schema` 输出：
+Qoder 不提供本服务可依赖的 JSON Schema 强制输出保证，因此采用两层解析：先解析 `--output-format json` 的外层传输 envelope，读取文本 `result`，再校验内层 Review JSON：
 
 ```json
 {
@@ -211,7 +216,7 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 
 - 仓库和 PR 编号。
 - Head SHA。
-- 来源（Webhook / API）。
+- 来源（GitHub CLI 轮询 / 手工 API / 可选 Webhook）。
 - Job 状态。
 - 创建时间。
 - P0-P3 数量。
@@ -222,7 +227,7 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 展示：
 
 - Job 状态、错误、重试次数。
-- Codex summary。
+- Qoder summary。
 - 原始结构化输出。
 - Findings 列表。
 - 每个 finding 的 P 等级、位置、问题、建议。
@@ -237,7 +242,7 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - API Key 保存在浏览器 `sessionStorage`，不写入 LocalStorage。
 - 所有发布操作需要二次确认。
 - 提供 `?demo=1` 和登录页 Demo 入口，使用浏览器内存数据演示完整闭环。
-- Demo 不调用 GitHub、Codex 或后端，不会留下真实评论。
+- Demo 不调用 GitHub、Qoder 或后端，不会留下真实评论。
 
 ## 12. API 设计
 
@@ -246,7 +251,8 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/reviews` | 创建 Review Job，支持 `Idempotency-Key` Header |
-| POST | `/webhooks/github` | GitHub Webhook，HMAC-SHA256 验签 |
+| POST | `/admin/poll` | 手动轮询配置仓库，需要 API Key |
+| POST | `/webhooks/github` | 可选兼容入口，当前流程不使用 |
 | GET | `/reviews/{job_id}` | 查询 Job |
 | GET | `/admin/jobs` | Job 列表和统计 |
 | GET | `/admin/jobs/{job_id}` | Job 详情和 findings |
@@ -255,7 +261,7 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 | POST | `/admin/jobs/{job_id}/publish` | 发布该 Job 已批准的 findings |
 | POST | `/admin/jobs/{job_id}/retry-failed` | 重试发布失败的 findings |
 
-除 Webhook 外，所有 API 使用 `X-API-Key` 鉴权。
+除可选 Webhook 外，所有 API 使用 `X-API-Key` 鉴权；当前轮询流程不依赖 Webhook。
 
 文档入口：
 
@@ -272,9 +278,15 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - `status`：queued/running/completed/failed。
 - `request_json`：仓库、PR、base branch、head SHA、模式等。
 - `result`、`raw_output`：原始输出。
-- `summary`：Codex 总结。
+- `summary`：Qoder 总结。
 - `review_status`：pending/awaiting_review/approved/published/partial_failed。
 - `attempts`、时间戳、错误信息。
+
+### 13.3 轮询状态
+
+- `poll_state`：repository、首页 ETag、逐页 ETag 与页面快照、最后轮询时间、退避截止时间、最后 HTTP 状态。
+- `pull_request_state`：repository、PR number、Head SHA、更新时间。
+- 轮询幂等键与 Job 幂等表共同防止重复入队。
 
 ### 13.2 `findings`
 
@@ -298,13 +310,16 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 
 ## 14. 安全性
 
-- `GITHUB_TOKEN`、`GITHUB_WEBHOOK_SECRET`、`API_KEY` 不进入 Codex 子进程环境。
-- Git 子进程保留 `GITHUB_TOKEN` 用于拉取私有仓库，但移除 `API_KEY` 和 Webhook Secret。
+- `GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_WEBHOOK_SECRET`、`API_KEY` 不进入 Qoder 子进程环境。
+- Git 子进程保留 `GITHUB_TOKEN` 用于拉取私有仓库，但移除 `API_KEY`、Webhook Secret 和 Qoder PAT。
+- `gh` 子进程移除 `API_KEY`、Webhook Secret 和 Qoder PAT，同时保留 GitHub 登录凭据。
 - 后台 API 使用 API Key 鉴权。
 - 文件路径和行号在模型输出和人工编辑时校验。
-- GitHub Token 仅保存在 K8s Secret，不写入 SQLite 或日志。
-- Webhook 使用 HMAC-SHA256 签名校验。
-- Codex Prompt 明确将 PR 描述、评论、源码和仓库内容视为不可信数据。
+- GitHub Token 和 Qoder PAT 仅保存在 K8s Secret，不写入 SQLite 或日志。
+- 可选 Webhook 使用 HMAC-SHA256 签名校验。
+- Qoder Prompt 明确将 PR 描述、评论、源码和仓库内容视为不可信数据。
+- 后端以固定 Git 参数生成 diff；Qoder 只允许 Read/Grep/Glob，不获得 Bash 权限，也不能修改仓库。
+- 可信 `PreToolUse` Hook 校验 Read/Grep/Glob 的目标路径，拒绝仓库外路径、父目录穿越和符号链接逃逸；克隆后还会预先拒绝逃逸仓库的符号链接。
 - SQLite 保持 WAL 和 `BEGIN IMMEDIATE` 原子操作。
 
 ## 15. 非功能要求
@@ -321,18 +336,25 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 
 已在当前环境验证：
 
-1. `codex exec --help` 支持 `--output-schema`。
-2. GitHub REST API 支持创建 inline comment，必需字段为 `commit_id`、`path`、`line`、`side`。
-3. 当前环境没有 `gh`，但现有 `git` + token 方案可运行。
-4. Docker 镜像可构建，Codex CLI 可在镜像内执行。
-5. Webhook、结构化输出、人工审核、发布和重试均有自动化测试。
+1. Qoder CLI 1.1.100 支持非交互 `--print`、JSON 输出、工具允许列表和自定义配置目录。
+2. GitHub CLI 已登录 `randcoo`，目标仓库具有 admin 权限，REST core 额度为 5000。
+3. Docker 镜像可构建，Qoder CLI 与 GitHub CLI 均可在非 Root 容器内执行。
+4. 后端 91 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、审核发布和重试。
+5. 已初始化 `randcoo/ai-factory` 的 `main`，并创建真实 Python PR #1，包含 `1 / 0` 路径。
 6. React Console 提供无外部依赖的交互式 Demo。
-7. Docker 冒烟测试通过 `/healthz`、Swagger、认证 API、`/console/` 及相对静态资源检查。
+7. 当前环境没有 Kubernetes context，集群部署尚未执行。
+8. 真实 `gh api --include` 已验证 200、ETag 和 304；`gh` 对 304/4xx 返回非零退出码，服务保留 HTTP 响应交由轮询逻辑处理。
+9. 真实 PR #1 已通过轮询入队，第二次轮询返回 unchanged，未产生重复 Job。
+10. Qoder Desktop 登录态不能直接供独立 CLI 使用；两次设备授权均超时，真实 AI Review 仍等待有效 PAT 或重新完成 `qoder login`。
+11. Playwright 使用已下载的 Chromium 验证 Demo 中“批准 finding → 发布 approved findings”的浏览器路径，1 项测试通过。
 
 ## 17. MVP 验收标准
 
-- [x] Webhook 创建 Job 后不再自动发布整段评论。
-- [x] Codex 输出通过 JSON Schema 校验并写入 findings。
+- [x] GitHub CLI 轮询创建 Job 后不自动发布整段评论。
+- [x] 轮询支持 ETag/304、Head SHA 去重、主/次级限流退避和手动触发。
+- [x] 单元测试覆盖 Qoder envelope 解析、内层 Schema 校验与 findings 持久化。
+- [x] Qoder 只读工具通过可信 Hook 限制在 Review 仓库内，逃逸符号链接会在调用前阻断。
+- [ ] 已认证的真实 Qoder Review 生成 findings（等待独立 Qoder 凭据）。
 - [x] 后台展示 PR、进度、P 等级和 findings。
 - [x] 人类可以编辑、批准和拒绝 finding。
 - [x] 只有 approved finding 能发布 inline comment。
@@ -342,6 +364,6 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - [x] 评论格式统一，截断时保留 marker。
 - [x] 后端测试覆盖解析、持久化、状态流转和发布。
 - [x] 前端测试覆盖 Demo 审核发布、登录和 API 客户端。
-- [x] Playwright 浏览器测试覆盖人工批准到发布的 Demo 路径。
+- [x] Playwright 浏览器测试覆盖人工批准到发布的 Demo 路径（使用已下载的 Chromium，1 项通过）。
 - [x] Docker Demo 可启动并完成闭环冒烟测试。
 - [x] 本地 Git 提交可追踪进度。

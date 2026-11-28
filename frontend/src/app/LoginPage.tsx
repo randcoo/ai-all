@@ -36,9 +36,9 @@ export function LoginPage({ onConnect, onDemo }: LoginPageProps) {
           </p>
         </div>
         <div className="login-flow" aria-label="Review workflow">
-          <span><Icon name="git" /> Webhook</span>
+          <span><Icon name="git" /> GitHub polling</span>
           <Icon name="chevron" size={14} />
-          <span><Icon name="bot" /> Codex</span>
+          <span><Icon name="bot" /> Qoder</span>
           <Icon name="chevron" size={14} />
           <span><Icon name="shield" /> Human review</span>
           <Icon name="chevron" size={14} />

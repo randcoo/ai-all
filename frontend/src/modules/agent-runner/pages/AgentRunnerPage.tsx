@@ -349,7 +349,13 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                   <div className="detail-meta">
                     <span><Icon name="git" size={14} /> {shortSha(detail.request.head_sha)}</span>
                     <span><Icon name="clock" size={14} /> {formatDate(detail.created_at)}</span>
-                    <span>{detail.request.source === "github_webhook" ? "GitHub Webhook" : "API"}</span>
+                    <span>
+                      {detail.request.source === "github_poll"
+                        ? "GitHub polling"
+                        : detail.request.source === "github_webhook"
+                          ? "GitHub Webhook"
+                          : "API"}
+                    </span>
                     <a
                       href={`https://github.com/${detail.request.repository}/pull/${detail.request.pr_number}`}
                       target="_blank"
@@ -387,7 +393,7 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                 <div className="progress-card">
                   <span className="spinner" />
                   <div>
-                    <strong>{detail.status === "queued" ? "Waiting for a worker" : "Codex is reviewing this PR"}</strong>
+                    <strong>{detail.status === "queued" ? "Waiting for a worker" : "Qoder is reviewing this PR"}</strong>
                     <p>Cloning the PR head, inspecting the diff, and validating structured output.</p>
                   </div>
                   <Badge tone="info">Attempt {detail.attempts}</Badge>
@@ -450,7 +456,7 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                   <div className="findings-empty">
                     <Icon name="check" size={24} />
                     <strong>No actionable findings</strong>
-                    <span>Codex completed the review without reporting an issue.</span>
+                    <span>Qoder completed the review without reporting an issue.</span>
                   </div>
                 )}
                 {detail.findings.length > 0 && filteredFindings.length === 0 && (
