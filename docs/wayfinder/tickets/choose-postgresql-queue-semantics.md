@@ -31,3 +31,5 @@ The queue semantics are resolved as follows:
 Full design: [PostgreSQL Queue Semantics for the Single-Pod MVP](../assets/postgresql-queue-semantics.md).
 
 Architecture decision: [ADR 0002: Use a single-Pod PostgreSQL queue without leases](../../adr/0002-single-pod-postgresql-queue.md).
+
+Topology update: [Choose Worker resize and retry controls](choose-worker-resize-and-retry-controls.md) supersedes the single-Pod/no-lease detail with two fixed Reviewer Pods and Task Leases; retry and publication rules above remain valid.

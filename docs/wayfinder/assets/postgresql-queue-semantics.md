@@ -1,7 +1,8 @@
 # PostgreSQL Queue Semantics for the Single-Pod MVP
 
-Status: proposed Wayfinder resolution asset
-Scope: Review Job Claim, attempts, retry, recovery, publication Claim, idempotency, observability, and future Works Bot notification boundary
+> Superseded for Worker topology by [Distributed Reviewer Worker and Aggregation Design](distributed-review-worker-design.md) and ADR 0003. FIFO Claim, Attempt history, retry budgets, startup/Lease recovery, human publication retry, and marker deduplication remain the baseline; Review Jobs are now parents of Review Tasks, and Reviewers run in two fixed Pods with Leases.
+
+Status: historical decision asset
 
 ## 1. Design constraints
 

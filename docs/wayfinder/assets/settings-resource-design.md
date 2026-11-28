@@ -52,7 +52,7 @@ Global settings apply to the whole Nexa deployment:
 - Provider Catalog enablement;
 - GitHub CLI runtime enablement, version policy, and auto-update policy;
 - global default Review language;
-- default Worker capacity;
+- fixed Reviewer replica policy, Lease/heartbeat defaults, and retry defaults;
 - audit retention defaults;
 - installation and upgrade state.
 
@@ -65,7 +65,7 @@ Workspace settings apply to one Workspace:
 - Prompt Template and Skill Bundle defaults;
 - Review policy and default language;
 - polling interval and enabled state;
-- Worker capacity overrides;
+- Worker Profile defaults and retry-policy overrides;
 - Workspace-level feature switches.
 
 Relationships that have their own resource, such as Provider Credentials, GitHub Installations, Model Profiles, Prompt versions, and Skill versions, are stored as foreign keys/resource references rather than duplicated inside generic Setting JSON.
@@ -254,14 +254,15 @@ The Registry starts with a small catalog and grows through code changes.
 | `integrations.gh_cli.enabled` | global | true | Enable managed gh CLI runtime |
 | `integrations.gh_cli.auto_update` | global | false | Allow automatic patch updates |
 | `agent_runner.review.default_language` | global | en | Default Review language |
-| `agent_runner.worker.min_threads` | global | 1 | Default minimum Worker threads |
-| `agent_runner.worker.max_threads` | global | 2 | Default maximum Worker threads |
+| `agent_runner.worker.reviewer_replicas` | global | 2 | Fixed Reviewer Pod count; read-only in MVP Settings |
+| `agent_runner.worker.heartbeat_interval_seconds` | global | 15 | Worker heartbeat interval |
+| `agent_runner.worker.lease_ttl_seconds` | global | 60 | Task Lease TTL |
+| `agent_runner.task.auto_retry_max` | global | 3 | Automatic transient retry budget |
 | `platform.audit.retention_days` | global | 90 | Default audit retention |
 | `agent_runner.review.default_language` | workspace | inherit | Workspace language override |
 | `agent_runner.poll.enabled` | workspace | false | Enable CLI supplemental polling |
 | `agent_runner.poll.interval_seconds` | workspace | 300 | Polling interval |
-| `agent_runner.worker.min_threads` | workspace | inherit | Workspace Worker minimum |
-| `agent_runner.worker.max_threads` | workspace | inherit | Workspace Worker maximum |
+| `agent_runner.task.auto_retry_max` | workspace | inherit | Workspace retry-budget override |
 
 Keys with relationships to Provider, Prompt, Skill, GitHub, or Model resources use typed resource endpoints and IDs rather than generic free-form JSON wherever possible.
 

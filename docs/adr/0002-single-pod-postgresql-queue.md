@@ -1,7 +1,11 @@
 # ADR 0002: Use a single-Pod PostgreSQL queue without leases
 
-Status: Accepted
+Status: Superseded by ADR 0003
 Date: 2026-11-28
+
+## Supersession
+
+The first release no longer runs Reviewers inside the API process. ADR 0003 replaces the single-Pod/no-lease decision with two fixed Reviewer Pods, PostgreSQL Task leases, heartbeats, and control-plane aggregation. FIFO Claim, bounded retry, human publication retry, and marker deduplication remain valid.
 
 ## Context
 

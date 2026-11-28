@@ -6,7 +6,7 @@ status: open
 
 ## Destination
 
-Produce an implementation-ready design for the `ai_factory` PostgreSQL data layer, SQLite-to-PostgreSQL cutover, and Agent Runner Settings: GitHub App/Webhook, per-user Provider credentials, Qoder/Codex models, versioned Prompt Templates and Skill Bundles, bounded Workers, database-backed feature switches, and lightweight audit. Full multi-user authentication and role management are deferred while their schema boundaries are preserved.
+Produce an implementation-ready design for the `ai_factory` PostgreSQL data layer, SQLite-to-PostgreSQL cutover, and Agent Runner Settings: GitHub App/Webhook, per-user Provider credentials, Qoder/Codex models, versioned Prompt Templates and Skill Bundles, two fixed distributed Reviewer Pods, multi-model Review Tasks, strong-model synthesis, and human-approved Final Findings. Full multi-user authentication and role management are deferred while their schema boundaries are preserved.
 
 ## Notes
 
@@ -14,32 +14,32 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 - Consult `domain-modeling` and `codebase-design` for every design session.
 - Run `openspec-check` before any later implementation work.
 - Use `research` for GitHub App, Codex CLI, cryptography, SQLAlchemy, and Alembic facts.
-- Keep the first release single Pod with two Worker threads; avoid distributed coordination unless a later decision requires it.
+- Keep two fixed Reviewer Pods, one Review Task per Pod, with PostgreSQL Leases and control-plane aggregation; avoid nested containers, HPA, and distributed coordination beyond Task leasing.
 - Business feature switches belong in database Settings, not Kubernetes manifests.
 - Secrets are write-only references; no plaintext in API responses, logs, or tickets.
 - The full user system is lower priority than data, Settings, Provider, GitHub, Prompt, Skill, and Worker design.
 
 ## Decisions so far
 
-- [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed.
+- [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed. The original in-process Worker detail is superseded by the distributed Reviewer decision below.
 - [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
 - [Choose Settings resource and precedence model](tickets/choose-settings-resource-model.md): A global Registry-driven Settings module, explicit Global/Workspace precedence, independent Feature Flags, dedicated encrypted Credential resources, optimistic API contract, menu control, and managed gh CLI runtime is fixed.
 - [Choose managed gh CLI installation state machine and API](tickets/choose-managed-gh-cli-installation.md): A shared verified binary pool with per-user preferences, bounded Installation states, official-release-only updates, atomic activation, audit logs, retention, and rollback is fixed.
-- [Choose PostgreSQL queue semantics for the single-Pod MVP](tickets/choose-postgresql-queue-semantics.md): FIFO SKIP LOCKED Claim, durable Attempts, bounded transient retry, startup recovery, human publication retry, marker deduplication, and no leases are fixed.
+- [Choose PostgreSQL queue semantics for the single-Pod MVP](tickets/choose-postgresql-queue-semantics.md): FIFO SKIP LOCKED Claim, durable Attempts, bounded transient retry, startup recovery, human publication retry, marker deduplication, and no leases are fixed. Lease behavior is superseded by the distributed Reviewer decision below; retry and publication rules remain valid.
+- [Choose Worker resize and retry controls](tickets/choose-worker-resize-and-retry-controls.md): Two fixed distributed Reviewer Pods, one Task per Pod, persistent Worker status, Lease/heartbeat recovery, three-attempt human retry, Pause/Resume/Drain, and control-plane multi-model aggregation are fixed.
 
 ## Not yet specified
 
 - Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
 - Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
 - Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
-- Exact Worker resize controls and operational safeguards for the simplified single-Pod model.
 - Exact first-run wizard, Settings navigation states, and migration verification/rollback runbook depth.
 
 ## Out of scope
 
 - Full multi-user login, Membership administration, and role-management UI in the first release.
 - Runtime switching between SQLite and PostgreSQL.
-- Multi-Pod HPA, distributed Worker leases, and complex cross-Pod coordination for MVP.
+- HPA, Scale to Zero, dynamic replica management, and nested container execution; the first release uses two fixed Reviewer Pods with PostgreSQL Task leases.
 - External Secret Manager integration; the first version uses application-level envelope encryption with one deployment master key.
 - Per-user physical gh CLI installations, custom download URLs, arbitrary install scripts, and third-party tool marketplaces.
 - GitHub organization administration or permissions beyond repository Contents and Pull Requests.

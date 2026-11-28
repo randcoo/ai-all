@@ -10,17 +10,17 @@ Scope: `ai_factory` PostgreSQL database, Alembic baseline, and one-time SQLite i
 - Keep stable relational facts in columns; use JSONB for snapshots, extension metadata, page snapshots, and redacted audit diffs.
 - Every business row is Workspace-scoped, directly or through an aggregate root.
 - Published Prompt/Skill versions and Review Job configuration snapshots are immutable.
-- Runtime Worker threads are not persisted as domain entities.
+- Reviewer Pods are persisted as Worker instances; Worker Profiles remain configuration entities.
 - Secret values never appear in domain rows; only ciphertext, key version, and metadata are stored.
-- The first release stays single Pod with two Worker threads; the schema does not introduce distributed leases or coordination tables.
+- The first release uses two fixed Reviewer Pods with PostgreSQL Task Leases; no HPA or nested containers are introduced.
 
 ## 2. Schema namespaces
 
 | Schema | Purpose |
 | --- | --- |
 | `platform` | Users, Workspaces, Membership, Settings, Feature Flags, Audit |
-| `integrations` | Provider catalog/credentials and GitHub App/webhook state |
-| `agent_runner` | Repositories, Review Jobs, Findings, Prompt/Skill versions, Worker profiles, queue and polling state |
+| `integrations` | Provider catalog/credentials, GitHub App/webhook state, and Worker instances |
+| `agent_runner` | Repositories, Review Jobs/Tasks, raw/final Findings, Synthesis, Prompt/Skill versions, Worker profiles, queue and polling state |
 | `migration_stage` | Temporary raw SQLite landing tables used only by the one-time importer |
 
 Alembic owns the `alembic_version` table in its configured schema. Application roles should not own schema objects.
@@ -37,7 +37,9 @@ Alembic owns the `alembic_version` table in its configured schema. Application r
 | `integrations.github_installation_status` | `active`, `suspended`, `deleted` |
 | `agent_runner.review_mode` | `standard`, `custom` |
 | `agent_runner.review_source` | `api`, `github_webhook`, `github_poll` |
-| `agent_runner.review_job_status` | `queued`, `running`, `completed`, `failed` |
+| `agent_runner.review_job_status` | `queued`, `running`, `aggregating`, `completed`, `failed`, `partial_failed` |
+| `agent_runner.review_task_status` | `queued`, `running`, `completed`, `failed` |
+| `agent_runner.synthesis_status` | `not_started`, `running`, `succeeded`, `failed` |
 | `agent_runner.review_status` | `awaiting_review`, `approved`, `changes_requested`, `published`, `partial_failed` |
 | `agent_runner.finding_severity` | `p0`, `p1`, `p2`, `p3` |
 | `agent_runner.finding_side` | `left`, `right` |
@@ -301,22 +303,45 @@ Partial unique index: one `queued/running` Installation per tool.
 
 User identity is always resolved from authentication context. Generic Settings do not store these preferences.
 
+### `integrations.worker_instances`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | Stable Worker identity |
+| `pod_name` | `text` | Unique Kubernetes Pod name |
+| `worker_profile_id` | `uuid` FK → `agent_runner.worker_profiles.id` | Nullable generic Worker |
+| `image_version` | `text` | Deployed image tag/digest |
+| `status` | `text` | CHECK: `starting`, `online`, `busy`, `draining`, `offline` |
+| `current_task_id` | `uuid` FK → `agent_runner.review_tasks.id` | Nullable |
+| `last_heartbeat_at` | `timestamptz` | |
+| `started_at`, `stopped_at` | `timestamptz` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Unique: `pod_name`. Index: `(status, last_heartbeat_at)`.
+
 ## 6. Agent Runner relationships
 
 ```mermaid
 erDiagram
     workspaces ||--o{ repositories : owns
     repositories ||--o{ review_jobs : reviews
+    review_jobs ||--o{ review_tasks : contains
+    review_tasks ||--o{ review_task_attempts : records
+    review_tasks ||--o{ review_task_findings : produces
+    review_jobs ||--o{ review_synthesis_runs : synthesizes
+    review_synthesis_runs ||--o{ findings : finalizes
+    findings ||--o{ finding_sources : cites
+    review_task_findings ||--o{ finding_sources : sources
+    worker_instances ||--o{ review_task_attempts : executes
     users ||--o{ provider_credentials : owns
-    provider_credentials ||--o{ review_jobs : snapshots
+    provider_credentials ||--o{ review_tasks : snapshots
     workspaces ||--o{ model_profiles : configures
-    model_profiles ||--o{ review_jobs : selects
+    model_profiles ||--o{ review_tasks : selects
     prompt_templates ||--o{ prompt_template_versions : versions
-    prompt_template_versions ||--o{ review_jobs : snapshots
+    prompt_template_versions ||--o{ review_tasks : snapshots
     skill_bundles ||--o{ skill_bundle_versions : versions
-    skill_bundle_versions ||--o{ review_jobs : snapshots
-    worker_profiles ||--o{ review_job_attempts : executes
-    review_jobs ||--o{ review_job_attempts : records
+    skill_bundle_versions ||--o{ review_tasks : snapshots
+    worker_profiles ||--o{ review_tasks : configures
     review_jobs ||--o{ findings : contains
     findings ||--o{ finding_publication_attempts : records
     review_jobs ||--o{ idempotency_keys : deduplicates
@@ -423,7 +448,7 @@ Unique: `(bundle_id, version)`. Partial unique index: one published version per 
 | `id` | `uuid` PK | |
 | `workspace_id` | `uuid` FK → `workspaces.id` | |
 | `name` | `text` | |
-| `min_workers`, `max_workers` | `smallint` | CHECK between 1 and 2 |
+| `task_concurrency` | `smallint` | Default 1; CHECK = 1 in MVP |
 | `default_model_profile_id` | `uuid` FK → `model_profiles.id` | |
 | `default_prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | |
 | `default_skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |
@@ -431,7 +456,7 @@ Unique: `(bundle_id, version)`. Partial unique index: one published version per 
 | `created_by`, `updated_by` | `uuid` FK → `users.id` | |
 | `created_at`, `updated_at`, `deleted_at` | `timestamptz` | |
 
-Partial unique index: one enabled profile per Workspace. Runtime thread instances are not rows.
+Partial unique index: one enabled profile per Workspace. Reviewer Pod instances are stored in `integrations.worker_instances`.
 
 ### `agent_runner.review_jobs`
 
@@ -445,21 +470,12 @@ Partial unique index: one enabled profile per Workspace. Runtime thread instance
 | `mode` | `agent_runner.review_mode` | |
 | `custom_prompt` | `text` | Nullable |
 | `source` | `agent_runner.review_source` | |
-| `status` | `agent_runner.review_job_status` | |
-| `review_status` | `agent_runner.review_status` | |
-| `attempt_count` | `integer` | Default 0; cache only |
-| `next_attempt_at` | `timestamptz` | Nullable automatic retry time |
-| `last_error_class` | `agent_runner.error_class` | Nullable |
-| `last_error` | `text` | Sanitized last error |
-| `model_profile_id` | `uuid` FK → `model_profiles.id` | Snapshot reference |
-| `provider_code` | `text` FK → `provider_catalog.code` | Snapshot |
-| `provider_credential_id` | `uuid` FK → `provider_credentials.id` | Snapshot reference, no Secret |
-| `credential_owner_user_id` | `uuid` FK → `users.id` | Snapshot owner |
-| `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Nullable for custom-only run |
-| `skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |
-| `request_snapshot`, `config_snapshot` | `jsonb` | Immutable request/provider/tool config |
-| `result` | `jsonb` | StructuredReview |
-| `raw_output`, `summary`, `error` | `text` | |
+| `status` | `agent_runner.review_job_status` | Parent lifecycle |
+| `review_status` | `agent_runner.review_status` | Human-review aggregate |
+| `synthesis_status` | `agent_runner.synthesis_status` | Default `not_started` |
+| `request_snapshot`, `config_snapshot` | `jsonb` | Immutable request and global policy snapshot |
+| `result` | `jsonb` | Final structured review |
+| `raw_output`, `summary`, `error` | `text` | Parent result/error |
 | `queued_at`, `started_at`, `finished_at` | `timestamptz` | |
 | `request_changes_review_id` | `bigint` | GitHub Review ID |
 | `request_changes_review_url` | `text` | |
@@ -471,21 +487,57 @@ Unique: `(repository_id, pr_number, head_sha)`.
 
 Indexes:
 
-- partial queue index on `(next_attempt_at NULLS FIRST, queued_at, id)` where `status = 'queued'`;
-- partial running index on `(started_at)` where `status = 'running'`;
 - `(workspace_id, status, created_at desc)`;
 - `(repository_id, pr_number, created_at desc)`;
-- `(provider_credential_id, created_at desc)` for ownership audits.
+- `(synthesis_status, created_at desc)`.
 
 Legacy `comment_status`, `comment_error`, and `comment_url` are not carried into the domain table; the importer preserves them in `migration_stage.jobs`.
 
-### `agent_runner.review_job_attempts`
+### `agent_runner.review_tasks`
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | `uuid` PK | |
 | `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
+| `role` | `text` | For example `security`, `correctness`, `tests` |
+| `required` | `boolean` | Default true |
+| `worker_profile_id` | `uuid` FK → `worker_profiles.id` | |
+| `model_profile_id` | `uuid` FK → `model_profiles.id` | Snapshot reference |
+| `provider_code` | `text` FK → `provider_catalog.code` | Snapshot |
+| `provider_credential_id` | `uuid` FK → `provider_credentials.id` | No Secret |
+| `credential_owner_user_id` | `uuid` FK → `users.id` | Snapshot owner |
+| `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Nullable for custom-only run |
+| `skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |
+| `config_snapshot` | `jsonb` | Immutable Provider/tool/policy config |
+| `status` | `agent_runner.review_task_status` | |
+| `attempt_count` | `integer` | Default 0 |
+| `auto_retry_remaining` | `smallint` | Default 3; human retry resets to 3 |
+| `next_attempt_at` | `timestamptz` | Nullable retry time |
+| `last_error_class` | `agent_runner.error_class` | Nullable |
+| `last_error` | `text` | Sanitized |
+| `worker_id` | `uuid` FK → `worker_instances.id` | Nullable |
+| `lease_expires_at` | `timestamptz` | Nullable |
+| `result`, `raw_output`, `summary`, `error` | `jsonb`, `text`, `text`, `text` | Task result |
+| `queued_at`, `started_at`, `finished_at` | `timestamptz` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Unique: `(job_id, role, model_profile_id)`.
+
+Indexes:
+
+- partial queue index on `(next_attempt_at NULLS FIRST, queued_at, id)` where `status = 'queued'`;
+- partial lease index on `(lease_expires_at)` where `status = 'running'`;
+- `(job_id, status, role)`;
+- `(worker_id, status)`.
+
+### `agent_runner.review_task_attempts`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `task_id` | `uuid` FK → `review_tasks.id` | `ON DELETE CASCADE` |
 | `attempt_number` | `integer` | |
+| `worker_id` | `uuid` FK → `worker_instances.id` | |
 | `worker_profile_id` | `uuid` FK → `worker_profiles.id` | |
 | `status` | `agent_runner.attempt_status` | |
 | `error_class` | `agent_runner.error_class` | Nullable |
@@ -493,7 +545,52 @@ Legacy `comment_status`, `comment_error`, and `comment_url` are not carried into
 | `error` | `text` | |
 | `created_at` | `timestamptz` | |
 
-Unique: `(job_id, attempt_number)`.
+Unique: `(task_id, attempt_number)`.
+
+### `agent_runner.review_task_findings`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `task_id` | `uuid` FK → `review_tasks.id` | `ON DELETE CASCADE` |
+| `severity` | `agent_runner.finding_severity` | |
+| `issue_type` | `text` | Controlled taxonomy |
+| `title`, `path` | `text` | |
+| `line` | `integer` | CHECK > 0 |
+| `side` | `agent_runner.finding_side` | |
+| `body`, `suggestion` | `text` | Model output |
+| `translations` | `jsonb` | Optional zh/ko |
+| `fingerprint` | `text` | Normalized dedupe key |
+| `possible_duplicate` | `boolean` | Default false |
+| `created_at` | `timestamptz` | |
+
+Indexes: `(task_id, severity, issue_type)`, `(fingerprint)`, GIN on `translations`.
+
+### `agent_runner.review_synthesis_runs`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
+| `provider_code` | `text` FK → `provider_catalog.code` | Strong model Provider |
+| `model_profile_id` | `uuid` FK → `model_profiles.id` | |
+| `provider_credential_id` | `uuid` FK → `provider_credentials.id` | No Secret |
+| `credential_owner_user_id` | `uuid` FK → `users.id` | |
+| `status` | `agent_runner.synthesis_status` | |
+| `input_snapshot`, `output` | `jsonb` | Immutable input and validated output |
+| `raw_output`, `error` | `text` | |
+| `started_at`, `finished_at`, `created_at` | `timestamptz` | |
+
+Partial unique index: one running Synthesis per Job.
+
+### `agent_runner.finding_sources`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `finding_id` | `uuid` FK → `findings.id` | Composite PK, cascade |
+| `task_finding_id` | `uuid` FK → `review_task_findings.id` | Composite PK, cascade |
+| `decision` | `text` | CHECK: `accepted`, `merged`, `rewritten`, `rejected`, `needs_human_review` |
+| `metadata` | `jsonb` | Sanitized lineage/conflict context |
 
 ### `agent_runner.findings`
 
@@ -501,7 +598,10 @@ Unique: `(job_id, attempt_number)`.
 | --- | --- | --- |
 | `id` | `uuid` PK | Preserve legacy UUID |
 | `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
+| `synthesis_run_id` | `uuid` FK → `review_synthesis_runs.id` | Nullable for legacy/direct import |
 | `severity` | `agent_runner.finding_severity` | |
+| `issue_type` | `text` | Controlled taxonomy |
+| `fingerprint` | `text` | Final dedupe key |
 | `title`, `path` | `text` | |
 | `line` | `integer` | CHECK > 0 |
 | `side` | `agent_runner.finding_side` | |
@@ -605,13 +705,13 @@ The importer first lands raw rows in `migration_stage`, then transforms them int
 | `jobs.id` | `review_jobs.id` | Preserve UUID |
 | `jobs.request_json.repository` | `repositories.full_name` + `review_jobs.repository_id` | Create/reuse legacy Workspace Repository |
 | `jobs.request_json.pr_number/base_branch/head_sha/mode/source` | `review_jobs` columns | Parse and validate |
-| `jobs.status` | `review_jobs.status` | `running` → `queued`; others unchanged |
-| `jobs.result/raw_output/summary/error` | `review_jobs.result/raw_output/summary/error` | Parse JSON when possible |
+| `jobs.status` | `review_jobs.status` + default `review_tasks.status` | Parent `running` → `queued`; completed/failed preserved; create one `legacy` Task |
+| `jobs.result/raw_output/summary/error` | `review_jobs` and default `review_tasks` | Parse JSON when possible; copy result to Task for lineage |
 | `jobs.review_status` | `review_jobs.review_status` | Map legacy values |
 | `jobs.comment_*` | `migration_stage.jobs` | Preserve raw legacy metadata only |
 | `jobs.request_changes_review_*` | `review_jobs.request_changes_review_*` | Preserve |
-| `findings.*` | `findings.*` | Preserve ID, Job ID, severity, path, line, side, text, status, GitHub metadata |
-| `findings.translations_json` | `findings.translations` | Parse TEXT JSON into JSONB |
+| `findings.*` | `findings.*` + `review_task_findings` + `finding_sources` | Preserve final Finding ID; create raw Task Finding and source link |
+| `findings.translations_json` | `findings.translations` and Task Finding translations | Parse TEXT JSON into JSONB |
 | `idempotency.key_hash/job_id` | `idempotency_keys` | Attach to legacy Workspace |
 | `poll_state.repository` | `repositories.full_name` | Resolve legacy Workspace Repository |
 | `poll_state.page_state` | `github_poll_pages.snapshot` | Split pages and preserve ETags |
@@ -622,8 +722,9 @@ Additional import rules:
 - Create one `legacy-import` Workspace and a system Owner User if they do not exist.
 - Convert ISO timestamp strings to `timestamptz`.
 - Convert uppercase severity/side values to lowercase ENUM labels.
-- Recompute `attempt_count` from legacy attempts, or preserve the counter when no attempt rows exist.
-- Create one synthetic `review_job_attempts` row for each legacy Job with `attempts > 0`; exact per-attempt history cannot be reconstructed.
+- Create one default `legacy` Review Task per imported Job; copy provider/model/prompt/skill references when available, otherwise leave them null for reconfiguration.
+- Recompute Task `attempt_count` from legacy attempts, or preserve the counter when no attempt rows exist.
+- Create one synthetic `review_task_attempts` row for each legacy Task with `attempts > 0`; exact per-attempt history cannot be reconstructed.
 - Create one synthetic publication attempt for Findings that already have GitHub Comment IDs.
 - Never import plaintext credentials; legacy environment-only credentials are configured again after cutover.
 
@@ -643,7 +744,7 @@ Normal application startup must run Alembic migrations explicitly or through a d
 
 The schema is complete enough to implement, while these details belong to dependent tickets:
 
-- Exact queue retry/backoff and Worker resize semantics.
+- Exact Review Task/aggregation transitions and Synthesis input/output contract.
 - Exact Settings key catalog and validation messages.
 - Exact AEAD ciphertext envelope and key rotation workflow.
 - Exact Prompt/Skill manifest fields and interpolation rules.

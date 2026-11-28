@@ -36,8 +36,24 @@ _Avoid_: Retry type, failure kind, error severity
 A GitHub App installation that grants Nexa access to a user or organization's repositories and can be bound to one or more Workspaces.
 _Avoid_: GitHub account, connection, token
 
+**Review Task**:
+One specialized execution within a Review Job, using a specific Worker Profile, Provider, Model, Prompt, and Skill Bundle.
+_Avoid_: Sub-job, reviewer run, work item
+
+**Task Finding**:
+A raw review opinion produced by one Review Task and retained with its source model and profile.
+_Avoid_: Raw comment, model output, draft finding
+
+**Synthesis Run**:
+One strong-model validation and re-review over the Task Findings of a Review Job.
+_Avoid_: Aggregation, final review, merge run
+
+**Final Finding**:
+A merged, accepted, rewritten, or new review opinion presented for human approval after Synthesis.
+_Avoid_: Aggregate finding, published comment, task finding
+
 **Worker**:
-A scalable execution slot that claims eligible Review Jobs and runs the configured review pipeline.
+A Kubernetes Reviewer process or Pod that claims Review Tasks from PostgreSQL and executes them one at a time.
 _Avoid_: Reviewer, agent instance, thread profile
 
 **Provider**:
