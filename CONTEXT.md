@@ -24,6 +24,14 @@ _Avoid_: Retry, run, worker session
 One recorded attempt to publish a Finding to GitHub, including language, outcome, and GitHub metadata.
 _Avoid_: Comment retry, publish run
 
+**Queue Claim**:
+The atomic transition that assigns an eligible Review Job or approved Finding to a Worker or Publisher and creates its Attempt record.
+_Avoid_: Lock, reservation, dequeue
+
+**Error Class**:
+The transient or permanent classification that determines whether a failed Review Attempt may be retried automatically.
+_Avoid_: Retry type, failure kind, error severity
+
 **GitHub Installation**:
 A GitHub App installation that grants Nexa access to a user or organization's repositories and can be bound to one or more Workspaces.
 _Avoid_: GitHub account, connection, token

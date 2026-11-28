@@ -45,6 +45,7 @@ Alembic owns the `alembic_version` table in its configured schema. Application r
 | `agent_runner.version_status` | `draft`, `published`, `archived` |
 | `agent_runner.skill_source_type` | `git`, `local` |
 | `agent_runner.attempt_status` | `running`, `succeeded`, `failed` |
+| `agent_runner.error_class` | `transient`, `permanent` |
 
 Provider codes are not ENUMs. `integrations.provider_catalog` is an extensible reference table seeded with `qoder` and `codex`.
 
@@ -447,6 +448,9 @@ Partial unique index: one enabled profile per Workspace. Runtime thread instance
 | `status` | `agent_runner.review_job_status` | |
 | `review_status` | `agent_runner.review_status` | |
 | `attempt_count` | `integer` | Default 0; cache only |
+| `next_attempt_at` | `timestamptz` | Nullable automatic retry time |
+| `last_error_class` | `agent_runner.error_class` | Nullable |
+| `last_error` | `text` | Sanitized last error |
 | `model_profile_id` | `uuid` FK → `model_profiles.id` | Snapshot reference |
 | `provider_code` | `text` FK → `provider_catalog.code` | Snapshot |
 | `provider_credential_id` | `uuid` FK → `provider_credentials.id` | Snapshot reference, no Secret |
@@ -467,7 +471,7 @@ Unique: `(repository_id, pr_number, head_sha)`.
 
 Indexes:
 
-- partial queue index on `(created_at)` where `status = 'queued'`;
+- partial queue index on `(next_attempt_at NULLS FIRST, queued_at, id)` where `status = 'queued'`;
 - partial running index on `(started_at)` where `status = 'running'`;
 - `(workspace_id, status, created_at desc)`;
 - `(repository_id, pr_number, created_at desc)`;
@@ -484,6 +488,7 @@ Legacy `comment_status`, `comment_error`, and `comment_url` are not carried into
 | `attempt_number` | `integer` | |
 | `worker_profile_id` | `uuid` FK → `worker_profiles.id` | |
 | `status` | `agent_runner.attempt_status` | |
+| `error_class` | `agent_runner.error_class` | Nullable |
 | `started_at`, `finished_at` | `timestamptz` | |
 | `error` | `text` | |
 | `created_at` | `timestamptz` | |
@@ -526,6 +531,7 @@ Indexes:
 | `language` | `text` | CHECK: `en`, `zh`, `ko` |
 | `github_comment_id`, `github_comment_url` | `bigint`, `text` | |
 | `error` | `text` | |
+| `metadata` | `jsonb` | Includes deduplicated flag and sanitized context |
 | `started_at`, `finished_at`, `created_at` | `timestamptz` | |
 
 Unique: `(finding_id, attempt_number)`.

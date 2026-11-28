@@ -25,13 +25,14 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 - [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
 - [Choose Settings resource and precedence model](tickets/choose-settings-resource-model.md): A global Registry-driven Settings module, explicit Global/Workspace precedence, independent Feature Flags, dedicated encrypted Credential resources, optimistic API contract, menu control, and managed gh CLI runtime is fixed.
 - [Choose managed gh CLI installation state machine and API](tickets/choose-managed-gh-cli-installation.md): A shared verified binary pool with per-user preferences, bounded Installation states, official-release-only updates, atomic activation, audit logs, retention, and rollback is fixed.
+- [Choose PostgreSQL queue semantics for the single-Pod MVP](tickets/choose-postgresql-queue-semantics.md): FIFO SKIP LOCKED Claim, durable Attempts, bounded transient retry, startup recovery, human publication retry, marker deduplication, and no leases are fixed.
 
 ## Not yet specified
 
 - Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
 - Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
 - Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
-- Exact Worker resize controls, queue retry semantics, and operational safeguards for the simplified single-Pod model.
+- Exact Worker resize controls and operational safeguards for the simplified single-Pod model.
 - Exact first-run wizard, Settings navigation states, and migration verification/rollback runbook depth.
 
 ## Out of scope
@@ -44,3 +45,4 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 - GitHub organization administration or permissions beyond repository Contents and Pull Requests.
 - PostgreSQL Row-Level Security policies in MVP; Workspace scoping is enforced in the data-access layer and RLS remains a later hardening step.
 - General business modules such as Works Bot, Message Platform, and Graphify; only their shared database boundary is considered.
+- Works Bot notification delivery and action UI; future notifications may prompt humans but cannot auto-approve, auto-retry, or auto-publish.
