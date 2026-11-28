@@ -363,6 +363,7 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 9. 真实 PR #1 已通过轮询入队，第二次轮询返回 unchanged，未产生重复 Job。
 10. Qoder 独立登录已验证，真实 PR #1 已生成 P1/P2 findings，并完成人工批准后的 inline 发布。
 11. 现有真实 findings 已补齐简体中文和韩文翻译；Playwright 验证语言 Tab 与单条 Approve + Publish 路径。
+12. 真实 PR #2、#3、#4 已完成 Qoder Review，分别生成 4、2、2 条 findings，均未自动发布评论。
 
 ## 17. MVP 验收标准
 
