@@ -1,0 +1,89 @@
+# Nexa Domain Context
+
+Nexa is an extensible intelligent-assistant platform. This context defines the shared language for Agent Runner configuration, review execution, and future workspace capabilities.
+
+## Language
+
+**Workspace**:
+A persistent configuration and membership boundary that groups repositories, providers, prompts, and review policy.
+_Avoid_: Account, tenant, project
+
+**Repository**:
+A GitHub code source identified by an `owner/repo` slug and attached to a Workspace.
+_Avoid_: Repo, project, work
+
+**Review Job**:
+One execution of a pull-request review, including its request snapshot, status, result, findings, and publication state.
+_Avoid_: Work, task, review run
+
+**Review Attempt**:
+One recorded execution attempt of a Review Job by a Worker, including its outcome and error.
+_Avoid_: Retry, run, worker session
+
+**Publication Attempt**:
+One recorded attempt to publish a Finding to GitHub, including language, outcome, and GitHub metadata.
+_Avoid_: Comment retry, publish run
+
+**GitHub Installation**:
+A GitHub App installation that grants Nexa access to a user or organization's repositories and can be bound to one or more Workspaces.
+_Avoid_: GitHub account, connection, token
+
+**Worker**:
+A scalable execution slot that claims eligible Review Jobs and runs the configured review pipeline.
+_Avoid_: Reviewer, agent instance, thread profile
+
+**Provider**:
+An external review engine integration, such as Qoder or Codex, selected through configuration.
+_Avoid_: Model vendor, AI service
+
+**Provider Credential**:
+A user-owned reference to the secret material required to use a Provider, never the raw secret value itself.
+_Avoid_: API key, token, provider config
+
+**Model Profile**:
+A named provider-and-model configuration that can be selected or overridden for review execution.
+_Avoid_: Model, engine, worker type
+
+**User**:
+A person who authenticates to Nexa and accesses one or more Workspaces through Membership.
+_Avoid_: Account, owner, reviewer
+
+**Membership**:
+The relationship between a User and a Workspace, including the Role granted in that Workspace.
+_Avoid_: Seat, team member, permission
+
+**Role**:
+A named authorization level inside a Workspace, such as Owner, Admin, or Member.
+_Avoid_: Group, access level, tier
+
+**GitHub Connection**:
+A reusable GitHub identity or installation reference that supplies repository access and webhook events without storing raw credentials in domain records.
+_Avoid_: GitHub account, token, gh login
+
+**Skill Bundle**:
+A versioned set of review instructions, tool or MCP configuration, and provider adaptations assigned to a Workspace default or Review Job snapshot.
+_Avoid_: Plugin, prompt, worker profile
+
+**Prompt Template**:
+A named, versioned set of review instructions and variables that can be published as a Workspace default or snapshotted by a Review Job.
+_Avoid_: Prompt, system message, instruction set
+
+**Worker Profile**:
+Persisted Workspace configuration for a bounded Worker pool, including capacity, defaults, and enabled state; it is not a running thread instance.
+_Avoid_: Worker, reviewer, agent instance
+
+**Setting**:
+A named configuration value with a defined scope, typed schema, and schema version.
+_Avoid_: Config, option, preference
+
+**Feature Flag**:
+A controlled capability switch whose state and rollout reason are stored in Nexa Settings.
+_Avoid_: Toggle, environment variable, kill switch
+
+**Audit Event**:
+An immutable record of a security- or configuration-relevant action, with sensitive values redacted.
+_Avoid_: Log, history row, trace
+
+**Configuration Scope**:
+The level at which a setting applies: global default, Workspace override, or Review Job snapshot.
+_Avoid_: Environment, profile, tier

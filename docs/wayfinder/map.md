@@ -1,0 +1,44 @@
+---
+title: "Nexa PostgreSQL and Agent Runner Settings Map"
+label: wayfinder:map
+status: open
+---
+
+## Destination
+
+Produce an implementation-ready design for the `ai_factory` PostgreSQL data layer, SQLite-to-PostgreSQL cutover, and Agent Runner Settings: GitHub App/Webhook, per-user Provider credentials, Qoder/Codex models, versioned Prompt Templates and Skill Bundles, bounded Workers, database-backed feature switches, and lightweight audit. Full multi-user authentication and role management are deferred while their schema boundaries are preserved.
+
+## Notes
+
+- Domain: Nexa Agent Runner and shared platform configuration.
+- Consult `domain-modeling` and `codebase-design` for every design session.
+- Run `openspec-check` before any later implementation work.
+- Use `research` for GitHub App, Codex CLI, cryptography, SQLAlchemy, and Alembic facts.
+- Keep the first release single Pod with two Worker threads; avoid distributed coordination unless a later decision requires it.
+- Business feature switches belong in database Settings, not Kubernetes manifests.
+- Secrets are write-only references; no plaintext in API responses, logs, or tickets.
+- The full user system is lower priority than data, Settings, Provider, GitHub, Prompt, Skill, and Worker design.
+
+## Decisions so far
+
+- [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed.
+- [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
+
+## Not yet specified
+
+- Exact Settings resource model, validation rules, feature-flag precedence, and API error contract.
+- Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
+- Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
+- Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
+- Exact Worker resize controls, queue retry semantics, and operational safeguards for the simplified single-Pod model.
+- Exact first-run wizard, Settings navigation states, and migration verification/rollback runbook depth.
+
+## Out of scope
+
+- Full multi-user login, Membership administration, and role-management UI in the first release.
+- Runtime switching between SQLite and PostgreSQL.
+- Multi-Pod HPA, distributed Worker leases, and complex cross-Pod coordination for MVP.
+- External Secret Manager integration; the first version uses application-level envelope encryption with one deployment master key.
+- GitHub organization administration or permissions beyond repository Contents and Pull Requests.
+- PostgreSQL Row-Level Security policies in MVP; Workspace scoping is enforced in the data-access layer and RLS remains a later hardening step.
+- General business modules such as Works Bot, Message Platform, and Graphify; only their shared database boundary is considered.
