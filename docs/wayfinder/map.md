@@ -23,10 +23,10 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 
 - [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed.
 - [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
+- [Choose Settings resource and precedence model](tickets/choose-settings-resource-model.md): A global Registry-driven Settings module, explicit Global/Workspace precedence, independent Feature Flags, dedicated encrypted Credential resources, optimistic API contract, menu control, and managed gh CLI runtime is fixed.
 
 ## Not yet specified
 
-- Exact Settings resource model, validation rules, feature-flag precedence, and API error contract.
 - Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
 - Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
 - Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.

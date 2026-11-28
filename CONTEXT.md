@@ -76,6 +76,18 @@ _Avoid_: Worker, reviewer, agent instance
 A named configuration value with a defined scope, typed schema, and schema version.
 _Avoid_: Config, option, preference
 
+**Setting Definition**:
+The code-registered metadata that gives a Setting Key its type, scope, default, validation schema, and UI presentation.
+_Avoid_: Setting schema, config descriptor, form definition
+
+**Managed Tool Runtime**:
+A globally managed external CLI binary installed from approved sources, verified before activation, and shared by Workspaces.
+_Avoid_: Plugin, dependency, toolchain
+
+**Tool Installation**:
+One recorded attempt to install, update, or roll back a Managed Tool Runtime version.
+_Avoid_: Download, package install, upgrade
+
 **Feature Flag**:
 A controlled capability switch whose state and rollout reason are stored in Nexa Settings.
 _Avoid_: Toggle, environment variable, kill switch
