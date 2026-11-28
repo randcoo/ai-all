@@ -1,0 +1,501 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, SeverityBadge, StatusBadge } from "../../../shared/components/Badge";
+import { Icon } from "../../../shared/components/Icon";
+import { CreateReviewDialog } from "../components/CreateReviewDialog";
+import { EditFindingDialog } from "../components/EditFindingDialog";
+import { FindingCard } from "../components/FindingCard";
+import {
+  formatDate,
+  jobStatusLabels,
+  pluralize,
+  reviewStatusLabels,
+  shortSha,
+} from "../format";
+import type {
+  AgentRunnerApi,
+  Finding,
+  ReviewJob,
+  ReviewJobDetail,
+  Severity,
+} from "../types";
+
+interface AgentRunnerPageProps {
+  api: AgentRunnerApi;
+  demo: boolean;
+}
+
+export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
+  const [jobs, setJobs] = useState<ReviewJob[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ReviewJobDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [jobStatus, setJobStatus] = useState("all");
+  const [findingStatus, setFindingStatus] = useState("all");
+  const [severity, setSeverity] = useState("all");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<Finding | null>(null);
+  const [busyFinding, setBusyFinding] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+
+  const loadJobs = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const data = await api.listJobs();
+        setJobs(data);
+        setSelectedId((current) =>
+          current && data.some((item) => item.id === current)
+            ? current
+            : data[0]?.id ?? null,
+        );
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load reviews");
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [api],
+  );
+
+  const loadDetail = useCallback(
+    async (jobId: string, silent = false) => {
+      if (!silent) setDetailLoading(true);
+      try {
+        setDetail(await api.getJob(jobId));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load review");
+      } finally {
+        if (!silent) setDetailLoading(false);
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    void loadJobs();
+  }, [loadJobs]);
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+    else setDetail(null);
+  }, [selectedId, loadDetail]);
+
+  const hasActiveJobs = jobs.some(
+    (item) => item.status === "queued" || item.status === "running",
+  );
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      void loadJobs(true);
+      if (selectedId) void loadDetail(selectedId, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, loadJobs, loadDetail, selectedId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([
+      loadJobs(true),
+      selectedId ? loadDetail(selectedId, true) : Promise.resolve(),
+    ]);
+  }, [loadJobs, loadDetail, selectedId]);
+
+  const filteredJobs = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return jobs.filter((item) => {
+      const matchesQuery =
+        !term ||
+        item.request.repository.toLowerCase().includes(term) ||
+        String(item.request.pr_number).includes(term) ||
+        item.id.toLowerCase().includes(term);
+      const matchesStatus = jobStatus === "all" || item.status === jobStatus;
+      return matchesQuery && matchesStatus;
+    });
+  }, [jobs, query, jobStatus]);
+
+  const filteredFindings = useMemo(() => {
+    if (!detail) return [];
+    return detail.findings.filter((item) => {
+      const matchesStatus =
+        findingStatus === "all" || item.status === findingStatus;
+      const matchesSeverity =
+        severity === "all" || item.severity === severity;
+      return matchesStatus && matchesSeverity;
+    });
+  }, [detail, findingStatus, severity]);
+
+  const decide = async (finding: Finding, decision: "approved" | "rejected") => {
+    setBusyFinding(finding.id);
+    setError(null);
+    try {
+      await api.decideFinding(finding.id, decision);
+      setNotice(`Finding ${decision}.`);
+      await refreshAll();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update finding");
+    } finally {
+      setBusyFinding(null);
+    }
+  };
+
+  const publish = async (retry = false) => {
+    if (!detail) return;
+    const message = retry
+      ? "Retry all failed publications for this review?"
+      : `Publish ${pluralize(detail.approved_count, "approved finding")} as inline comments?`;
+    if (!window.confirm(message)) return;
+    setPublishing(true);
+    setError(null);
+    try {
+      const result = retry
+        ? await api.retryFailed(detail.id)
+        : await api.publishJob(detail.id);
+      setNotice(
+        `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
+      );
+      await refreshAll();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not publish findings");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const stats = {
+    total: jobs.length,
+    awaiting: jobs.filter((item) => item.review_status === "awaiting_review").length,
+    approved: jobs.reduce((sum, item) => sum + item.approved_count, 0),
+    published: jobs.reduce((sum, item) => sum + item.published_count, 0),
+    failed: jobs.reduce((sum, item) => sum + item.failed_count, 0),
+  };
+
+  return (
+    <div className="agent-runner-page">
+      <header className="page-header">
+        <div>
+          <span className="eyebrow"><Icon name="bot" size={14} /> Agent Runner</span>
+          <h1>PR Reviews</h1>
+          <p>Structured agent findings with a human approval gate.</p>
+        </div>
+        <div className="page-header-actions">
+          <button className="button button-secondary" onClick={() => void loadJobs()}>
+            <Icon name="refresh" size={16} className={loading ? "spin" : ""} />
+            Refresh
+          </button>
+          <button className="button button-primary" onClick={() => setCreateOpen(true)}>
+            <Icon name="plus" size={16} />
+            New review
+          </button>
+        </div>
+      </header>
+
+      {demo && (
+        <div className="demo-banner">
+          <Icon name="sparkles" size={18} />
+          <div>
+            <strong>Interactive demo</strong>
+            <span>Try approving, rejecting, publishing, and retrying findings. No data leaves this browser.</span>
+          </div>
+          <Badge tone="purple">Sample data</Badge>
+        </div>
+      )}
+
+      {error && (
+        <div className="page-error" role="alert">
+          <Icon name="alert" size={18} />
+          <span>{error}</span>
+          <button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss error">
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div className="page-notice" role="status">
+          <Icon name="check" size={17} />
+          {notice}
+        </div>
+      )}
+
+      <section className="stats-grid" aria-label="Review statistics">
+        <div className="stat-card">
+          <span>Total reviews</span>
+          <strong>{stats.total}</strong>
+          <small>All sources</small>
+        </div>
+        <div className="stat-card">
+          <span>Awaiting review</span>
+          <strong>{stats.awaiting}</strong>
+          <small>Needs a human decision</small>
+        </div>
+        <div className="stat-card">
+          <span>Approved findings</span>
+          <strong>{stats.approved}</strong>
+          <small>Ready to publish</small>
+        </div>
+        <div className="stat-card">
+          <span>Published findings</span>
+          <strong>{stats.published}</strong>
+          <small>Inline comments on GitHub</small>
+        </div>
+        <div className="stat-card">
+          <span>Publish failures</span>
+          <strong>{stats.failed}</strong>
+          <small>Retry available</small>
+        </div>
+      </section>
+
+      <div className="review-workspace">
+        <section className="jobs-panel panel">
+          <header className="panel-header">
+            <div>
+              <h2>Review queue</h2>
+              <span>{pluralize(filteredJobs.length, "review")}</span>
+            </div>
+          </header>
+          <div className="list-toolbar">
+            <label className="search-input">
+              <Icon name="search" size={16} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search repository or PR"
+                aria-label="Search reviews"
+              />
+            </label>
+            <select
+              value={jobStatus}
+              onChange={(event) => setJobStatus(event.target.value)}
+              aria-label="Filter by job status"
+            >
+              <option value="all">All statuses</option>
+              <option value="queued">Queued</option>
+              <option value="running">Running</option>
+              <option value="completed">Completed</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+
+          <div className="job-list">
+            {loading && <div className="list-empty">Loading reviews…</div>}
+            {!loading && filteredJobs.length === 0 && (
+              <div className="list-empty">
+                <Icon name="search" size={22} />
+                <strong>No matching reviews</strong>
+                <span>Try another search or create a new review.</span>
+              </div>
+            )}
+            {filteredJobs.map((item) => (
+              <button
+                key={item.id}
+                className={`job-list-item ${selectedId === item.id ? "selected" : ""}`}
+                onClick={() => setSelectedId(item.id)}
+              >
+                <div className="job-item-top">
+                  <span className="repo-name">{item.request.repository}</span>
+                  <StatusBadge status={item.status} />
+                </div>
+                <div className="job-pr-line">
+                  <strong>#{item.request.pr_number}</strong>
+                  <span>{jobStatusLabels[item.status]}</span>
+                  <span className="job-time">{formatDate(item.created_at)}</span>
+                </div>
+                <div className="job-item-bottom">
+                  <div className="severity-counts">
+                    {(["P0", "P1", "P2", "P3"] as Severity[]).map((level) => {
+                      const count = item[`${level.toLowerCase()}_count` as keyof ReviewJob] as number;
+                      return count > 0 ? (
+                        <span key={level} className={`severity-count severity-count-${level.toLowerCase()}`}>
+                          {level} {count}
+                        </span>
+                      ) : null;
+                    })}
+                    {item.finding_count === 0 && <span className="muted">No findings yet</span>}
+                  </div>
+                  <Icon name="chevron" size={15} />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="detail-panel panel">
+          {detailLoading && !detail && <div className="detail-empty">Loading review details…</div>}
+          {!detailLoading && !detail && (
+            <div className="detail-empty">
+              <Icon name="bot" size={30} />
+              <strong>Select a review</strong>
+              <span>Choose a pull request from the queue to inspect its findings.</span>
+            </div>
+          )}
+          {detail && (
+            <>
+              <header className="detail-header">
+                <div>
+                  <div className="detail-title-line">
+                    <h2>{detail.request.repository}</h2>
+                    <Badge tone="neutral">#{detail.request.pr_number}</Badge>
+                    <StatusBadge status={detail.status} />
+                  </div>
+                  <div className="detail-meta">
+                    <span><Icon name="git" size={14} /> {shortSha(detail.request.head_sha)}</span>
+                    <span><Icon name="clock" size={14} /> {formatDate(detail.created_at)}</span>
+                    <span>{detail.request.source === "github_webhook" ? "GitHub Webhook" : "API"}</span>
+                    <a
+                      href={`https://github.com/${detail.request.repository}/pull/${detail.request.pr_number}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open PR <Icon name="external" size={12} />
+                    </a>
+                  </div>
+                </div>
+                <div className="detail-actions">
+                  {detail.failed_count > 0 && (
+                    <button
+                      className="button button-secondary"
+                      onClick={() => void publish(true)}
+                      disabled={publishing}
+                    >
+                      <Icon name="retry" size={15} />
+                      Retry failed ({detail.failed_count})
+                    </button>
+                  )}
+                  {detail.approved_count > 0 && (
+                    <button
+                      className="button button-primary"
+                      onClick={() => void publish()}
+                      disabled={publishing || detail.status !== "completed"}
+                    >
+                      <Icon name="send" size={15} />
+                      Publish approved ({detail.approved_count})
+                    </button>
+                  )}
+                </div>
+              </header>
+
+              {detail.status === "running" || detail.status === "queued" ? (
+                <div className="progress-card">
+                  <span className="spinner" />
+                  <div>
+                    <strong>{detail.status === "queued" ? "Waiting for a worker" : "Codex is reviewing this PR"}</strong>
+                    <p>Cloning the PR head, inspecting the diff, and validating structured output.</p>
+                  </div>
+                  <Badge tone="info">Attempt {detail.attempts}</Badge>
+                </div>
+              ) : null}
+
+              {detail.status === "failed" && (
+                <div className="detail-error" role="alert">
+                  <Icon name="alert" size={19} />
+                  <div><strong>Review failed</strong><p>{detail.error}</p></div>
+                </div>
+              )}
+
+              {detail.summary && (
+                <div className="summary-card">
+                  <span className="section-kicker"><Icon name="sparkles" size={14} /> Agent summary</span>
+                  <p>{detail.summary}</p>
+                  <div className="review-status-line">
+                    <span>Review status</span>
+                    <StatusBadge status={detail.review_status} />
+                    <span className="muted">{reviewStatusLabels[detail.review_status]}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="findings-header">
+                <div>
+                  <h3>Findings</h3>
+                  <span>{pluralize(detail.findings.length, "actionable issue")}</span>
+                </div>
+                <div className="finding-filters">
+                  <select
+                    value={severity}
+                    onChange={(event) => setSeverity(event.target.value)}
+                    aria-label="Filter findings by severity"
+                  >
+                    <option value="all">All priorities</option>
+                    <option value="P0">P0</option>
+                    <option value="P1">P1</option>
+                    <option value="P2">P2</option>
+                    <option value="P3">P3</option>
+                  </select>
+                  <select
+                    value={findingStatus}
+                    onChange={(event) => setFindingStatus(event.target.value)}
+                    aria-label="Filter findings by status"
+                  >
+                    <option value="all">All decisions</option>
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="published">Published</option>
+                    <option value="failed">Failed</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="findings-list">
+                {detail.status === "completed" && detail.findings.length === 0 && (
+                  <div className="findings-empty">
+                    <Icon name="check" size={24} />
+                    <strong>No actionable findings</strong>
+                    <span>Codex completed the review without reporting an issue.</span>
+                  </div>
+                )}
+                {detail.findings.length > 0 && filteredFindings.length === 0 && (
+                  <div className="findings-empty">
+                    <Icon name="search" size={22} />
+                    <strong>No findings match these filters</strong>
+                  </div>
+                )}
+                {filteredFindings.map((finding) => (
+                  <FindingCard
+                    key={finding.id}
+                    finding={finding}
+                    busy={busyFinding === finding.id}
+                    onEdit={setEditing}
+                    onDecision={(item, decision) => void decide(item, decision)}
+                  />
+                ))}
+              </div>
+
+              {detail.raw_output && (
+                <details className="raw-output">
+                  <summary>Raw structured output</summary>
+                  <pre>{detail.raw_output}</pre>
+                </details>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+
+      {createOpen && (
+        <CreateReviewDialog
+          api={api}
+          onClose={() => setCreateOpen(false)}
+          onCreated={refreshAll}
+        />
+      )}
+      {editing && (
+        <EditFindingDialog
+          api={api}
+          finding={editing}
+          onClose={() => setEditing(null)}
+          onSaved={refreshAll}
+        />
+      )}
+    </div>
+  );
+}

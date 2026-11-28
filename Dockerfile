@@ -1,3 +1,12 @@
+FROM node:22-bookworm-slim AS frontend-build
+
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
@@ -16,20 +25,21 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-COPY requirements.txt /tmp/requirements.txt
+COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-RUN useradd --create-home --uid 10001 codex \
-    && mkdir -p /data/codex /tmp/pr-review-service \
-    && chown -R codex:codex /data /tmp/pr-review-service
+RUN useradd --create-home --uid 10001 nexa \
+    && mkdir -p /data/codex /tmp/nexa \
+    && chown -R nexa:nexa /data /tmp/nexa
 
 WORKDIR /app
-COPY --chown=codex:codex app ./app
+COPY --chown=nexa:nexa backend/app ./app
+COPY --from=frontend-build /frontend/dist ./app/static
 
-USER codex
-ENV HOME=/home/codex \
+USER nexa
+ENV HOME=/home/nexa \
     CODEX_HOME=/data/codex \
-    SQLITE_PATH=/data/reviews.db \
-    WORK_ROOT=/tmp/pr-review-service
+    SQLITE_PATH=/data/nexa.db \
+    WORK_ROOT=/tmp/nexa
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

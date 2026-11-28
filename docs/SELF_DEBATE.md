@@ -40,7 +40,7 @@
 **结论**
 
 - 使用 `codex exec --output-schema` 生成结构化 JSON。
-- 同时保留原始 Markdown/JSON 结果用于审计和展示。
+- 同时保留原始 JSON 结果用于审计和展示。
 - Schema 校验失败时任务标记为失败，不发布任何评论。
 - 旧任务没有结构化 findings 时，后台仍展示原始结果，但不可直接发布 inline comment。
 

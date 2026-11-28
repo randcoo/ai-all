@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: pr-review-data
+  name: nexa-data
 spec:
   accessModes:
     - ReadWriteOnce
@@ -12,10 +12,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: pr-review
+  name: nexa
 spec:
   selector:
-    app: pr-review
+    app: nexa
   ports:
     - name: http
       port: 8000
@@ -24,18 +24,18 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: pr-review
+  name: nexa
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: pr-review
+      app: nexa
   template:
     metadata:
       labels:
-        app: pr-review
+        app: nexa
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -46,39 +46,43 @@ spec:
         fsGroup: 10001
       containers:
         - name: api
-          image: pr-review-service:latest
+          image: nexa:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8000
           env:
+            - name: APP_NAME
+              value: Nexa
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: pr-review-secrets
+                  name: nexa-secrets
                   key: api-key
             - name: GITHUB_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: pr-review-secrets
+                  name: nexa-secrets
                   key: github-token
             - name: GITHUB_WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: pr-review-secrets
+                  name: nexa-secrets
                   key: webhook-secret
             - name: SQLITE_PATH
-              value: /data/reviews.db
+              value: /data/nexa.db
             - name: CODEX_HOME
               value: /data/codex
             - name: WORK_ROOT
-              value: /tmp/pr-review-service
+              value: /tmp/nexa
             - name: WORKER_THREADS
               value: "2"
+            - name: WORKER_ENABLED
+              value: "1"
             - name: COMMAND_TIMEOUT_SECONDS
               value: "900"
             - name: PUBLIC_BASE_URL
-              value: "http://localhost:8000"
+              value: http://localhost:8000
           securityContext:
             capabilities:
               drop:
@@ -112,4 +116,4 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: pr-review-data
+            claimName: nexa-data

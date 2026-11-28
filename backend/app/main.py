@@ -1,0 +1,75 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api.router import api_router
+from app.core.config import API_KEY, CORS_ORIGINS, WORKER_ENABLED
+from app.modules.agent_runner.db import (
+    init_db,
+    recover_interrupted_publications,
+    requeue_running_jobs,
+)
+from app.modules.agent_runner.worker import start_workers, stop_workers
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if not API_KEY:
+        raise RuntimeError("API_KEY must be set")
+    init_db()
+    requeue_running_jobs()
+    recover_interrupted_publications()
+    workers = start_workers() if WORKER_ENABLED else None
+    try:
+        yield
+    finally:
+        if workers:
+            stop_workers(*workers)
+
+
+app = FastAPI(
+    title="Nexa Intelligent Assistant Platform",
+    version="0.3.0",
+    description=(
+        "Modular Python backend for intelligent assistant modules. "
+        "Swagger UI is available at /docs."
+    ),
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(api_router)
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    return RedirectResponse(url="/console")
+
+
+@app.get("/healthz", tags=["platform"])
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+_static_dir = Path(__file__).with_name("static")
+if _static_dir.exists():
+    app.mount(
+        "/console",
+        StaticFiles(directory=_static_dir, html=True),
+        name="console",
+    )
