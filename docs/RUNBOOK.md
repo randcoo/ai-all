@@ -223,6 +223,8 @@ curl -X POST http://localhost:8000/api/agent-runner/v1/admin/jobs/<job-id>/reque
   -d '{"language":"en"}'
 ```
 
+如果 PR 作者就是当前 GitHub 登录用户，GitHub 会拒绝 `REQUEST_CHANGES`。Nexa 会自动改用 `COMMENT` Review，并在响应中返回 `fallback: "self_authored_comment"`，界面也会显示回退提示。
+
 ## 8. 故障排查
 
 | 现象 | 检查 |

@@ -363,6 +363,8 @@ export function createDemoApi(): AgentRunnerApi {
       return {
         id: 910000 + jobs.indexOf(value),
         html_url: `https://github.com/${value.request.repository}/pull/${value.request.pr_number}#review-910000`,
+        event: "COMMENT",
+        fallback: "self_authored_comment",
         already_requested: false,
       };
     },

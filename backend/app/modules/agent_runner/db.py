@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     raw_output TEXT,
     review_status TEXT NOT NULL DEFAULT 'pending',
     request_changes_review_id INTEGER,
-    request_changes_review_url TEXT
+    request_changes_review_url TEXT,
+    request_changes_review_event TEXT,
+    request_changes_review_fallback TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_status_created
@@ -116,6 +118,8 @@ def init_db() -> None:
             "review_status": "TEXT NOT NULL DEFAULT 'pending'",
             "request_changes_review_id": "INTEGER",
             "request_changes_review_url": "TEXT",
+            "request_changes_review_event": "TEXT",
+            "request_changes_review_fallback": "TEXT",
         }
         for column, definition in migrations.items():
             if column not in columns:
@@ -204,6 +208,8 @@ def update_job(job_id: str, **fields) -> None:
         "review_status",
         "request_changes_review_id",
         "request_changes_review_url",
+        "request_changes_review_event",
+        "request_changes_review_fallback",
     }
     values = {key: value for key, value in fields.items() if key in allowed}
     values["updated_at"] = _now()
@@ -454,6 +460,8 @@ def update_finding(finding_id: str, **fields) -> dict | None:
         job_id,
         request_changes_review_id=None,
         request_changes_review_url=None,
+        request_changes_review_event=None,
+        request_changes_review_fallback=None,
     )
     return get_finding(finding_id)
 
@@ -490,6 +498,8 @@ def set_finding_decision(
             job_id,
             request_changes_review_id=None,
             request_changes_review_url=None,
+            request_changes_review_event=None,
+            request_changes_review_fallback=None,
         )
     refresh_job_review_status(job_id)
     return get_finding(finding_id)

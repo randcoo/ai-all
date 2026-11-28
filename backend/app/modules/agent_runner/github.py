@@ -215,11 +215,37 @@ def post_pull_request_inline_comment(
     return {"id": payload["id"], "html_url": payload["html_url"]}
 
 
+def is_self_authored_pull_request(repository: str, pr_number: int) -> bool:
+    _, _, viewer_output = github_api("user")
+    _, _, pull_request_output = github_api(
+        f"repos/{repository}/pulls/{pr_number}"
+    )
+    try:
+        viewer = json.loads(viewer_output)["login"]
+        author = json.loads(pull_request_output)["user"]["login"]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise RuntimeError("GitHub API returned invalid user data") from exc
+    return viewer == author
+
+
+def build_self_authored_review_body(body: str, language: str) -> str:
+    notices = {
+        "en": (
+            "> GitHub does not allow requesting changes on your own pull request. "
+            "This review is posted as a comment instead."
+        ),
+        "zh": "> GitHub 不允许对自己创建的 PR 请求修改，本次 Review 将作为普通评论发布。",
+        "ko": "> GitHub는 본인이 생성한 PR에 변경을 요청할 수 없어 일반 리뷰 댓글로 게시합니다.",
+    }
+    return f"{notices.get(language, notices['en'])}\n\n{body}"
+
+
 def post_pull_request_review_request_changes(
     repository: str,
     pr_number: int,
     commit_id: str,
     body: str,
+    event: str = "REQUEST_CHANGES",
 ) -> dict:
     _, _, output = github_api(
         f"repos/{repository}/pulls/{pr_number}/reviews",
@@ -227,7 +253,7 @@ def post_pull_request_review_request_changes(
         payload={
             "body": body,
             "commit_id": commit_id,
-            "event": "REQUEST_CHANGES",
+            "event": event,
         },
     )
     try:

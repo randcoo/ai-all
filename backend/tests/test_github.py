@@ -275,3 +275,44 @@ def test_request_changes_review_uses_github_review_api(monkeypatch) -> None:
         "event": "REQUEST_CHANGES",
     }
     assert result["id"] == 55
+
+
+def test_self_authored_pull_request_is_detected(monkeypatch) -> None:
+    def fake_github_api(endpoint, **kwargs):
+        if endpoint == "user":
+            return 200, {}, json.dumps({"login": "randcoo"})
+        return 200, {}, json.dumps({"user": {"login": "randcoo"}})
+
+    monkeypatch.setattr(github, "github_api", fake_github_api)
+
+    assert github.is_self_authored_pull_request("randcoo/ai-factory", 1) is True
+
+
+def test_self_authored_review_body_explains_comment_fallback() -> None:
+    body = github.build_self_authored_review_body("## Changes requested", "zh")
+
+    assert "不允许对自己创建的 PR" in body
+    assert "普通评论" in body
+    assert body.endswith("## Changes requested")
+
+
+def test_review_api_supports_comment_event_for_self_authored_pr(monkeypatch) -> None:
+    captured = {}
+
+    def fake_github_api(endpoint, **kwargs):
+        captured.update(kwargs)
+        return 200, {}, json.dumps(
+            {"id": 56, "html_url": "https://github.com/openai/codex/pull/7825#review-56"}
+        )
+
+    monkeypatch.setattr(github, "github_api", fake_github_api)
+
+    github.post_pull_request_review_request_changes(
+        "openai/codex",
+        7825,
+        "a" * 40,
+        "Comment review",
+        event="COMMENT",
+    )
+
+    assert captured["payload"]["event"] == "COMMENT"

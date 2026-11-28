@@ -14,6 +14,8 @@ from app.modules.agent_runner.db import (
 from app.modules.agent_runner.github import (
     build_finding_comment,
     build_request_changes_body,
+    build_self_authored_review_body,
+    is_self_authored_pull_request,
     post_pull_request_inline_comment,
     post_pull_request_review_request_changes,
 )
@@ -96,6 +98,8 @@ def request_changes(job_id: str, language: ReviewLanguage = "en") -> dict:
         return {
             "id": job["request_changes_review_id"],
             "html_url": job["request_changes_review_url"],
+            "event": job.get("request_changes_review_event") or "REQUEST_CHANGES",
+            "fallback": job.get("request_changes_review_fallback"),
             "already_requested": True,
         }
     findings = [
@@ -105,18 +109,35 @@ def request_changes(job_id: str, language: ReviewLanguage = "en") -> dict:
     ]
     if not findings:
         raise ValueError("No findings are marked as changes requested")
+    self_authored = is_self_authored_pull_request(
+        job["request"]["repository"],
+        job["request"]["pr_number"],
+    )
+    event = "COMMENT" if self_authored else "REQUEST_CHANGES"
+    body = build_request_changes_body(job_id, findings, language)
+    if self_authored:
+        body = build_self_authored_review_body(body, language)
     review = post_pull_request_review_request_changes(
         repository=job["request"]["repository"],
         pr_number=job["request"]["pr_number"],
         commit_id=job["request"]["head_sha"],
-        body=build_request_changes_body(job_id, findings, language),
+        body=body,
+        event=event,
     )
+    fallback = "self_authored_comment" if self_authored else None
     update_job(
         job_id,
         request_changes_review_id=review["id"],
         request_changes_review_url=review["html_url"],
+        request_changes_review_event=event,
+        request_changes_review_fallback=fallback,
     )
-    return {**review, "already_requested": False}
+    return {
+        **review,
+        "event": event,
+        "fallback": fallback,
+        "already_requested": False,
+    }
 
 
 def retry_and_publish_failed_findings(

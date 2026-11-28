@@ -100,7 +100,13 @@ export function createAgentRunnerApi(apiKey: string): AgentRunnerApi {
         body: JSON.stringify({ language }),
       }),
     requestChanges: (jobId, language = "en") =>
-      request<{ id: number; html_url: string; already_requested: boolean }>(
+      request<{
+        id: number;
+        html_url: string;
+        event: "REQUEST_CHANGES" | "COMMENT";
+        fallback: "self_authored_comment" | null;
+        already_requested: boolean;
+      }>(
         apiKey,
         `/admin/jobs/${jobId}/request-changes`,
         {

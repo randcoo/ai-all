@@ -100,6 +100,7 @@ def test_init_db_migrates_existing_jobs_table(database) -> None:
             row[1] for row in connection.execute("PRAGMA table_info(jobs)")
         }
     assert {"comment_status", "comment_error", "comment_url"} <= columns
+    assert {"request_changes_review_event", "request_changes_review_fallback"} <= columns
     with sqlite3.connect(db.SQLITE_PATH) as connection:
         finding_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(findings)")

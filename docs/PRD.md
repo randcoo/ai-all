@@ -140,6 +140,7 @@ pending -> approved -> publishing -> published
 - `published` 不可重复发布或编辑。
 - `rejected` 不发布。
 - `changes_requested` 表示人类要求修改，可汇总为 GitHub `REQUEST_CHANGES` Review。
+- GitHub 不允许对自己创建的 PR 请求修改；检测到作者为当前登录用户时，自动回退为 `COMMENT` Review，并在正文、API 返回和 UI 提示中明确说明。
 - `failed` 保留错误信息，可由人类重试。
 - 编辑 finding 会将其重置为 `pending`，必须重新审核。
 
@@ -269,7 +270,7 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 | POST | `/admin/findings/{finding_id}/publish` | 批准并发布单条 finding，body 可指定 language |
 | POST | `/admin/jobs/{job_id}/publish` | 按 language 发布该 Job 已批准的 findings |
 | POST | `/admin/jobs/{job_id}/retry-failed` | 按 language 重试发布失败的 findings |
-| POST | `/admin/jobs/{job_id}/request-changes` | 提交 GitHub `REQUEST_CHANGES` Review |
+| POST | `/admin/jobs/{job_id}/request-changes` | 提交 GitHub `REQUEST_CHANGES` Review；自建 PR 回退为 `COMMENT` Review |
 
 除可选 Webhook 外，所有 API 使用 `X-API-Key` 鉴权；当前轮询流程不依赖 Webhook。
 
@@ -290,7 +291,8 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 - `result`、`raw_output`：原始输出。
 - `summary`：Qoder 总结。
 - `review_status`：pending/awaiting_review/approved/changes_requested/published/partial_failed。
-- `request_changes_review_id` / `request_changes_review_url`：GitHub Request changes Review 元数据。
+- `request_changes_review_id` / `request_changes_review_url`：GitHub Review 元数据。
+- `request_changes_review_event` / `request_changes_review_fallback`：实际 Review 事件与自建 PR 回退原因。
 - `attempts`、时间戳、错误信息。
 
 ### 13.3 轮询状态
@@ -351,7 +353,7 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 1. Qoder CLI 1.1.100 支持非交互 `--print`、JSON 输出、工具允许列表和自定义配置目录。
 2. GitHub CLI 已登录 `randcoo`，目标仓库具有 admin 权限，REST core 额度为 5000。
 3. Docker 镜像可构建，Qoder CLI 与 GitHub CLI 均可在非 Root 容器内执行。
-4. 后端 100 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、三语内容、单条发布、Request changes 和重试。
+4. 后端 104 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、三语内容、单条发布、自建 PR Request changes 回退和重试。
 5. 已初始化 `randcoo/ai-factory` 的 `main`，并创建真实 Python PR #1，包含 `1 / 0` 路径。
 6. React Console 提供无外部依赖的交互式 Demo。
 7. 当前环境没有 Kubernetes context，集群部署尚未执行。

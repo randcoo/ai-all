@@ -134,6 +134,8 @@ export interface AgentRunnerApi {
   requestChanges(jobId: string, language?: ReviewLanguage): Promise<{
     id: number;
     html_url: string;
+    event: "REQUEST_CHANGES" | "COMMENT";
+    fallback: "self_authored_comment" | null;
     already_requested: boolean;
   }>;
 }

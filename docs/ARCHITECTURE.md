@@ -71,7 +71,7 @@ frontend/tests/                前端测试
 4. 每条 finding 按选择的语言生成简洁 inline comment，并调用 GitHub inline comment API。
 5. 成功保存 Comment ID/URL；失败保存错误并进入 `failed`。
 6. 重试接口把 `failed` 恢复为 `approved` 后重新发布。
-7. `changes_requested` findings 可汇总为 GitHub `REQUEST_CHANGES` Review，并保存 Review ID/URL 防止重复提交。
+7. `changes_requested` findings 可汇总为 GitHub `REQUEST_CHANGES` Review，并保存 Review ID/URL 防止重复提交；自建 PR 自动回退为 `COMMENT` Review。
 
 该设计确保未审核内容不会进入 PR，且单条发布失败不会阻塞其他 finding。
 

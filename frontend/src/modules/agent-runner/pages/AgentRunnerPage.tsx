@@ -208,8 +208,12 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
     setPublishing(true);
     setError(null);
     try {
-      await api.requestChanges(detail.id, publishLanguage);
-      setNotice("Changes requested on PR.");
+      const result = await api.requestChanges(detail.id, publishLanguage);
+      setNotice(
+        result.fallback === "self_authored_comment"
+          ? "Self-authored PR: posted as a comment review."
+          : "Changes requested on PR.",
+      );
       await refreshAll();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not request changes");

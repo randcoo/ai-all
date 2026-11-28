@@ -87,6 +87,7 @@
 - UI Tab 与发布语言共享存储的翻译；缺失时显示英文回退，发布非英文则明确失败。
 - 单条 Approve + Publish 减少回到首页批量发布的操作，但仍保留二次确认。
 - Request changes 使用 GitHub Review API，不把 inline comment 当作审核决议。
+- GitHub 禁止对自己创建的 PR 请求修改；系统检测作者与登录账号后，自动回退为带说明的 COMMENT Review，并在 API/UI 明确反馈。
 
 ## 最终闭环
 

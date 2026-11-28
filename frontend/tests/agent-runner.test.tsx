@@ -110,7 +110,9 @@ describe("Nexa interactive demo", () => {
         name: "Request changes on PR (1)",
       }),
     );
-    expect(await screen.findByText("Changes requested on PR.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Self-authored PR: posted as a comment review."),
+    ).toBeInTheDocument();
   });
 
   it("opens the new review form from the console", async () => {

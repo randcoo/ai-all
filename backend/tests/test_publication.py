@@ -174,6 +174,11 @@ def test_request_changes_posts_review_once(database, monkeypatch) -> None:
         "post_pull_request_review_request_changes",
         fake_review,
     )
+    monkeypatch.setattr(
+        publication,
+        "is_self_authored_pull_request",
+        lambda repository, pr_number: False,
+    )
 
     first = publication.request_changes(job_id, "zh")
     second = publication.request_changes(job_id, "zh")
@@ -184,3 +189,45 @@ def test_request_changes_posts_review_once(database, monkeypatch) -> None:
     assert len(captured) == 1
     assert "第一个问题" in captured[0]["body"]
     assert captured[0]["commit_id"] == "a" * 40
+    assert captured[0]["event"] == "REQUEST_CHANGES"
+    assert first["fallback"] is None
+
+
+def test_self_authored_request_changes_falls_back_to_comment_review(
+    database,
+    monkeypatch,
+) -> None:
+    job_id = _job()
+    finding = db.list_findings(job_id)[0]
+    db.set_finding_decision(finding["id"], "request_changes")
+    captured = []
+
+    def fake_review(**kwargs):
+        captured.append(kwargs)
+        return {"id": 78, "html_url": "https://github.com/review/78"}
+
+    monkeypatch.setattr(
+        publication,
+        "post_pull_request_review_request_changes",
+        fake_review,
+    )
+    monkeypatch.setattr(
+        publication,
+        "is_self_authored_pull_request",
+        lambda repository, pr_number: True,
+    )
+
+    result = publication.request_changes(job_id, "zh")
+
+    assert result["event"] == "COMMENT"
+    assert result["fallback"] == "self_authored_comment"
+    assert captured[0]["event"] == "COMMENT"
+    assert "不允许对自己创建的 PR" in captured[0]["body"]
+    assert db.get_job(job_id)["request_changes_review_fallback"] == (
+        "self_authored_comment"
+    )
+    second = publication.request_changes(job_id, "zh")
+    assert second["already_requested"] is True
+    assert second["event"] == "COMMENT"
+    assert second["fallback"] == "self_authored_comment"
+    assert len(captured) == 1
