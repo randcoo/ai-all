@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, SeverityBadge, StatusBadge } from "../../../shared/components/Badge";
 import { Icon } from "../../../shared/components/Icon";
 import { CreateReviewDialog } from "../components/CreateReviewDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EditFindingDialog } from "../components/EditFindingDialog";
 import { FindingCard } from "../components/FindingCard";
 import { findingCopy, languageLabels } from "../i18n";
@@ -19,7 +20,15 @@ import type {
   ReviewJobDetail,
   ReviewLanguage,
   Severity,
+  WorkerPoolStatus,
 } from "../types";
+
+interface ConfirmationAction {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  run: () => Promise<void>;
+}
 
 interface AgentRunnerPageProps {
   api: AgentRunnerApi;
@@ -44,6 +53,8 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
   const [publishing, setPublishing] = useState(false);
   const [findingLanguage, setFindingLanguage] = useState<ReviewLanguage>("en");
   const [publishLanguage, setPublishLanguage] = useState<ReviewLanguage>("en");
+  const [workerStatus, setWorkerStatus] = useState<WorkerPoolStatus | null>(null);
+  const [confirmation, setConfirmation] = useState<ConfirmationAction | null>(null);
 
   const loadJobs = useCallback(
     async (silent = false) => {
@@ -80,9 +91,25 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
     [api],
   );
 
+  const loadWorkerStatus = useCallback(async () => {
+    try {
+      setWorkerStatus(await api.getWorkerStatus());
+    } catch {
+      setWorkerStatus(null);
+    }
+  }, [api]);
+
   useEffect(() => {
     void loadJobs();
-  }, [loadJobs]);
+    void loadWorkerStatus();
+  }, [loadJobs, loadWorkerStatus]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void loadWorkerStatus();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [loadWorkerStatus]);
 
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
@@ -110,9 +137,10 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
   const refreshAll = useCallback(async () => {
     await Promise.all([
       loadJobs(true),
+      loadWorkerStatus(),
       selectedId ? loadDetail(selectedId, true) : Promise.resolve(),
     ]);
-  }, [loadJobs, loadDetail, selectedId]);
+  }, [loadJobs, loadWorkerStatus, loadDetail, selectedId]);
 
   const filteredJobs = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -159,67 +187,81 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
     }
   };
 
-  const publish = async (retry = false) => {
+  const publish = (retry = false) => {
     if (!detail) return;
-    const message = retry
-      ? "Retry all failed publications for this review?"
-      : `Publish ${pluralize(detail.approved_count, "approved finding")} in ${languageLabels[publishLanguage]} as inline comments?`;
-    if (!window.confirm(message)) return;
-    setPublishing(true);
-    setError(null);
-    try {
-      const result = retry
-        ? await api.retryFailed(detail.id, publishLanguage)
-        : await api.publishJob(detail.id, publishLanguage);
-      setNotice(
-        `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
-      );
-      await refreshAll();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not publish findings");
-    } finally {
-      setPublishing(false);
-    }
+    setConfirmation({
+      title: retry ? "Retry failed publications?" : "Publish approved findings?",
+      description: retry
+        ? "Retry all failed inline comments for this review. Successful comments will not be duplicated."
+        : `Publish ${pluralize(detail.approved_count, "approved finding")} in ${languageLabels[publishLanguage]} as inline comments on GitHub.`,
+      confirmLabel: retry ? "Retry" : "Publish",
+      run: async () => {
+        setPublishing(true);
+        setError(null);
+        try {
+          const result = retry
+            ? await api.retryFailed(detail.id, publishLanguage)
+            : await api.publishJob(detail.id, publishLanguage);
+          setNotice(
+            `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
+          );
+          await refreshAll();
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Could not publish findings");
+        } finally {
+          setPublishing(false);
+        }
+      },
+    });
   };
 
-  const publishOne = async (finding: Finding) => {
-    const message = `Approve and publish this finding in ${languageLabels[publishLanguage]} as an inline comment?`;
-    if (!window.confirm(message)) return;
-    setBusyFinding(finding.id);
-    setError(null);
-    try {
-      const result = await api.publishFinding(finding.id, publishLanguage);
-      setNotice(
-        `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
-      );
-      await refreshAll();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not publish finding");
-    } finally {
-      setBusyFinding(null);
-    }
+  const publishOne = (finding: Finding) => {
+    setConfirmation({
+      title: "Approve and publish this finding?",
+      description: `Publish this finding in ${languageLabels[publishLanguage]} as an inline comment on GitHub.`,
+      confirmLabel: "Approve + publish",
+      run: async () => {
+        setBusyFinding(finding.id);
+        setError(null);
+        try {
+          const result = await api.publishFinding(finding.id, publishLanguage);
+          setNotice(
+            `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
+          );
+          await refreshAll();
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Could not publish finding");
+        } finally {
+          setBusyFinding(null);
+        }
+      },
+    });
   };
 
-  const submitRequestChanges = async () => {
+  const submitRequestChanges = () => {
     if (!detail) return;
-    if (!window.confirm(
-      `Submit a GitHub Request changes review for ${detail.changes_requested_count} findings?`,
-    )) return;
-    setPublishing(true);
-    setError(null);
-    try {
-      const result = await api.requestChanges(detail.id, publishLanguage);
-      setNotice(
-        result.fallback === "self_authored_comment"
-          ? "Self-authored PR: posted as a comment review."
-          : "Changes requested on PR.",
-      );
-      await refreshAll();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not request changes");
-    } finally {
-      setPublishing(false);
-    }
+    setConfirmation({
+      title: "Submit a changes-requested review?",
+      description: `Submit a GitHub review for ${detail.changes_requested_count} findings. Self-authored PRs are posted as a comment review instead.`,
+      confirmLabel: "Submit review",
+      run: async () => {
+        setPublishing(true);
+        setError(null);
+        try {
+          const result = await api.requestChanges(detail.id, publishLanguage);
+          setNotice(
+            result.fallback === "self_authored_comment"
+              ? "Self-authored PR: posted as a comment review."
+              : "Changes requested on PR.",
+          );
+          await refreshAll();
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Could not request changes");
+        } finally {
+          setPublishing(false);
+        }
+      },
+    });
   };
 
   const stats = {
@@ -304,6 +346,37 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
           <small>Retry available</small>
         </div>
       </section>
+
+      {workerStatus && (
+        <section className="worker-status panel" aria-label="Worker status">
+          <div className="worker-status-title">
+            <span className="worker-status-icon"><Icon name="bot" size={17} /></span>
+            <div>
+              <strong>Review workers</strong>
+              <span>{workerStatus.alive}/{workerStatus.configured} online</span>
+            </div>
+          </div>
+          <div className="worker-metrics">
+            <span><i className="worker-dot idle" /> Idle <strong>{workerStatus.idle}</strong></span>
+            <span><i className="worker-dot busy" /> Busy <strong>{workerStatus.busy}</strong></span>
+            <span>Queued <strong>{workerStatus.queued_jobs}</strong></span>
+            <span>Running <strong>{workerStatus.running_jobs}</strong></span>
+          </div>
+          <div className="worker-list">
+            {workerStatus.workers.map((worker) => (
+              <span
+                key={worker.name}
+                className={`worker-chip ${worker.status}`}
+                title={worker.job_id ? `Job ${worker.job_id}` : worker.status}
+              >
+                <i className="worker-dot" />
+                {worker.name.replace("review-", "")}
+                <small>{worker.status}</small>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="review-workspace">
         <section className="jobs-panel panel">
@@ -588,6 +661,20 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
           )}
         </section>
       </div>
+
+      {confirmation && (
+        <ConfirmDialog
+          title={confirmation.title}
+          description={confirmation.description}
+          confirmLabel={confirmation.confirmLabel}
+          onClose={() => setConfirmation(null)}
+          onConfirm={() => {
+            const action = confirmation;
+            setConfirmation(null);
+            void action.run();
+          }}
+        />
+      )}
 
       {createOpen && (
         <CreateReviewDialog

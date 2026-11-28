@@ -1,6 +1,6 @@
 # Nexa Agent Runner — 人工审核闭环 PRD
 
-版本：0.4（多语言审核与单条发布）
+版本：0.5（Worker 状态与确认交互）
 日期：2026-11-28
 
 ## 1. 背景
@@ -249,7 +249,8 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 - 使用 React + TypeScript，前端代码位于 `frontend/`。
 - 使用 `X-API-Key` 调用 API。
 - API Key 保存在浏览器 `sessionStorage`，不写入 LocalStorage。
-- 所有发布操作需要二次确认。
+- 所有发布操作需要二次确认，并使用与 Console 风格一致的居中 Modal，不使用浏览器原生 `window.confirm`。
+- Worker 状态卡片展示配置数量、存活数量、idle/busy、queued/running 和每个 Worker 当前 Job。
 - 提供 `?demo=1` 和登录页 Demo 入口，使用浏览器内存数据演示完整闭环。
 - Demo 不调用 GitHub、Qoder 或后端，不会留下真实评论。
 
@@ -264,6 +265,7 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 | POST | `/webhooks/github` | 可选兼容入口，当前流程不使用 |
 | GET | `/reviews/{job_id}` | 查询 Job |
 | GET | `/admin/jobs` | Job 列表和统计 |
+| GET | `/admin/workers` | Worker 配置/存活数量、idle/busy 与队列状态 |
 | GET | `/admin/jobs/{job_id}` | Job 详情和 findings |
 | PATCH | `/admin/findings/{finding_id}` | 编辑 finding |
 | POST | `/admin/findings/{finding_id}/decision` | 批准、拒绝或要求修改 |
@@ -353,8 +355,8 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 1. Qoder CLI 1.1.100 支持非交互 `--print`、JSON 输出、工具允许列表和自定义配置目录。
 2. GitHub CLI 已登录 `randcoo`，目标仓库具有 admin 权限，REST core 额度为 5000。
 3. Docker 镜像可构建，Qoder CLI 与 GitHub CLI 均可在非 Root 容器内执行。
-4. 后端 104 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、三语内容、单条发布、自建 PR Request changes 回退和重试。
-5. 已初始化 `randcoo/ai-factory` 的 `main`，并创建真实 Python PR #1，包含 `1 / 0` 路径。
+4. 后端 106 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、三语内容、单条发布、自建 PR Request changes 回退、Worker 状态和重试。
+5. 已初始化 `randcoo/ai-factory` 的 `main`，并创建真实 Python PR #1（除零）、#2（shell=True）、#3（mutable default）、#4（输入验证），用于真实 Review 实验。
 6. React Console 提供无外部依赖的交互式 Demo。
 7. 当前环境没有 Kubernetes context，集群部署尚未执行。
 8. 真实 `gh api --include` 已验证 200、ETag 和 304；`gh` 对 304/4xx 返回非零退出码，服务保留 HTTP 响应交由轮询逻辑处理。
@@ -373,6 +375,8 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 - [x] 单条 finding 支持 Approve + Publish，无需回首页批量发布。
 - [x] 发布可选择语言，评论移除冗余位置信息并使用 P 等级颜色 emoji。
 - [x] 支持 finding 级 Request changes 与 GitHub `REQUEST_CHANGES` Review。
+- [x] 所有发布确认使用居中的自定义 Modal。
+- [x] 后台实时展示 Worker 数量、idle/busy、当前 Job 与队列状态。
 - [x] 后台展示 PR、进度、P 等级和 findings。
 - [x] 人类可以编辑、批准和拒绝 finding。
 - [x] 只有 approved finding 能发布 inline comment。
@@ -381,7 +385,7 @@ P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文�
 - [x] 重复发布不会产生重复评论。
 - [x] 评论格式统一，截断时保留 marker。
 - [x] 后端测试覆盖解析、持久化、状态流转和发布。
-- [x] 前端 9 项测试覆盖语言切换、单条发布、Request changes、登录和 API 客户端。
+- [x] 前端 10 项测试覆盖语言切换、单条发布、Request changes、Worker 状态、登录和 API 客户端。
 - [x] Playwright 浏览器测试覆盖人工批准到发布的 Demo 路径（使用已下载的 Chromium，1 项通过）。
 - [x] Docker Demo 可启动并完成闭环冒烟测试。
 - [x] 本地 Git 提交可追踪进度。

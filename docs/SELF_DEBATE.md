@@ -86,6 +86,8 @@
 - Qoder 在 Review 时生成英文、简体中文和韩文标题、正文和建议。
 - UI Tab 与发布语言共享存储的翻译；缺失时显示英文回退，发布非英文则明确失败。
 - 单条 Approve + Publish 减少回到首页批量发布的操作，但仍保留二次确认。
+- 二次确认使用居中的自定义 Modal，避免浏览器原生弹框破坏 Console 视觉与交互一致性。
+- Worker 状态属于单实例进程状态，与 SQLite 队列统计一起展示，不引入外部监控服务。
 - Request changes 使用 GitHub Review API，不把 inline comment 当作审核决议。
 - GitHub 禁止对自己创建的 PR 请求修改；系统检测作者与登录账号后，自动回退为带说明的 COMMENT Review，并在 API/UI 明确反馈。
 

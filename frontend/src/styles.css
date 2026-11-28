@@ -233,6 +233,26 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .stat-card > span { color: #697386; font-size: 11px; font-weight: 500; }
 .stat-card strong { margin: 8px 0 3px; color: #172033; font-family: "Manrope", sans-serif; font-size: 25px; line-height: 1; letter-spacing: -0.7px; }
 .stat-card small { color: #98a1b1; font-size: 9px; }
+.worker-status { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; margin-bottom: 18px; padding: 12px 15px; }
+.worker-status-title { display: flex; align-items: center; gap: 9px; min-width: 150px; }
+.worker-status-icon { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 8px; color: #5b57c9; background: #efeeff; }
+.worker-status-title strong { display: block; color: #344054; font-size: 11px; }
+.worker-status-title span { color: #8a94a5; font-size: 9px; }
+.worker-metrics { display: flex; flex-wrap: wrap; gap: 13px; color: #7b8596; font-size: 9px; }
+.worker-metrics span { display: inline-flex; align-items: center; gap: 5px; }
+.worker-metrics strong { color: #344054; }
+.worker-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #98a1b1; }
+.worker-dot.idle { background: #22a06b; }
+.worker-dot.busy { background: #e0a126; }
+.worker-list { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.worker-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid #e4e8ef; border-radius: 6px; color: #536077; background: #fafbfc; font-size: 8px; }
+.worker-chip small { color: #8a94a5; font-size: 8px; text-transform: capitalize; }
+.worker-chip.busy .worker-dot { background: #e0a126; }
+.worker-chip.idle .worker-dot { background: #22a06b; }
+.worker-chip.stopped .worker-dot { background: #c2414b; }
+.confirm-dialog-content { display: flex; align-items: flex-start; gap: 12px; padding: 20px 23px 0; }
+.confirm-dialog-icon { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #9b6617; background: #fff4dc; }
+.confirm-dialog-content p { color: #536077; font-size: 12px; line-height: 1.65; }
 
 .review-workspace { display: grid; grid-template-columns: 355px minmax(0, 1fr); gap: 18px; align-items: start; }
 .panel { border: 1px solid var(--border); border-radius: 11px; background: #fff; box-shadow: var(--shadow); overflow: hidden; }

@@ -6,7 +6,6 @@ import App from "../src/app/App";
 describe("Nexa interactive demo", () => {
   it("lets a human approve and publish findings", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<App />);
 
     await user.click(
@@ -32,10 +31,12 @@ describe("Nexa interactive demo", () => {
     });
     await user.click(publish);
 
+    const dialog = await screen.findByRole("dialog", {
+      name: "Publish approved findings?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: /^Publish$/ }));
+
     expect(await screen.findByText("2 published.")).toBeInTheDocument();
-    expect(window.confirm).toHaveBeenCalledWith(
-      "Publish 2 approved findings in English as inline comments?",
-    );
   });
 
   it("switches finding content between English Chinese and Korean", async () => {
@@ -66,9 +67,21 @@ describe("Nexa interactive demo", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows worker capacity and live status", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      screen.getByRole("button", { name: /explore interactive demo/i }),
+    );
+
+    expect(await screen.findByText("Review workers")).toBeInTheDocument();
+    expect(await screen.findByText("2/2 online")).toBeInTheDocument();
+    expect((await screen.findAllByTitle("idle")).length).toBe(1);
+    expect(screen.getAllByText("busy")).toHaveLength(1);
+  });
+
   it("approves and publishes a single finding", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<App />);
     await user.click(
       screen.getByRole("button", { name: /explore interactive demo/i }),
@@ -82,15 +95,18 @@ describe("Nexa interactive demo", () => {
       within(card!).getByRole("button", { name: "Approve + publish" }),
     );
 
-    expect(await screen.findByText("1 published.")).toBeInTheDocument();
-    expect(window.confirm).toHaveBeenCalledWith(
-      "Approve and publish this finding in English as an inline comment?",
+    const dialog = await screen.findByRole("dialog", {
+      name: "Approve and publish this finding?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve + publish" }),
     );
+
+    expect(await screen.findByText("1 published.")).toBeInTheDocument();
   });
 
   it("marks a finding for changes and submits a PR review", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<App />);
     await user.click(
       screen.getByRole("button", { name: /explore interactive demo/i }),
@@ -110,6 +126,11 @@ describe("Nexa interactive demo", () => {
         name: "Request changes on PR (1)",
       }),
     );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Submit a changes-requested review?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Submit review" }));
+
     expect(
       await screen.findByText("Self-authored PR: posted as a comment review."),
     ).toBeInTheDocument();

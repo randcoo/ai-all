@@ -112,6 +112,41 @@ def test_admin_lists_jobs(monkeypatch) -> None:
     assert response.json() == {"jobs": [{"id": "job-1"}]}
 
 
+def test_admin_worker_status_reports_capacity_and_queue(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+    monkeypatch.setattr(
+        router,
+        "list_jobs",
+        lambda: [
+            {"id": "job-1", "status": "queued"},
+            {"id": "job-2", "status": "running"},
+        ],
+    )
+    monkeypatch.setattr(
+        router,
+        "get_worker_status",
+        lambda: {
+            "configured": 2,
+            "alive": 2,
+            "idle": 1,
+            "busy": 1,
+            "workers": [],
+        },
+    )
+
+    with TestClient(main.app) as client:
+        response = client.get(
+            f"{API_PREFIX}/admin/workers",
+            headers={"X-API-Key": "test-key"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["configured"] == 2
+    assert response.json()["busy"] == 1
+    assert response.json()["queued_jobs"] == 1
+    assert response.json()["running_jobs"] == 1
+
+
 def test_admin_poll_requires_api_key(monkeypatch) -> None:
     _disable_workers(monkeypatch)
 

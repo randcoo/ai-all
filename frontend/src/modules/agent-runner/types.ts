@@ -118,8 +118,25 @@ export interface PublishResult {
   retried?: number;
 }
 
+export interface WorkerStatus {
+  name: string;
+  status: "starting" | "idle" | "busy" | "stopped";
+  job_id: string | null;
+}
+
+export interface WorkerPoolStatus {
+  configured: number;
+  alive: number;
+  idle: number;
+  busy: number;
+  queued_jobs: number;
+  running_jobs: number;
+  workers: WorkerStatus[];
+}
+
 export interface AgentRunnerApi {
   listJobs(): Promise<ReviewJob[]>;
+  getWorkerStatus(): Promise<WorkerPoolStatus>;
   getJob(jobId: string): Promise<ReviewJobDetail>;
   createReview(input: CreateReviewInput): Promise<{ id: string; status: string }>;
   updateFinding(findingId: string, update: FindingUpdate): Promise<Finding>;

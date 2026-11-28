@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 test("human approval publishes only approved findings", async ({ page }) => {
-  page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/?demo=1");
 
   await expect(page.getByRole("heading", { name: "PR Reviews" })).toBeVisible();
@@ -18,5 +17,10 @@ test("human approval publishes only approved findings", async ({ page }) => {
   await page.getByRole("tab", { name: "English" }).click();
 
   await finding.getByRole("button", { name: "Approve + publish", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Approve and publish this finding?",
+  });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve + publish", exact: true }).click();
   await expect(page.getByText("1 published.")).toBeVisible();
 });

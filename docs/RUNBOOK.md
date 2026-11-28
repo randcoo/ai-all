@@ -160,6 +160,13 @@ curl -X POST http://localhost:8000/api/agent-runner/v1/admin/poll \
 
 ## 7. API 调用示例
 
+查看 Worker 与队列状态：
+
+```bash
+curl http://localhost:8000/api/agent-runner/v1/admin/workers \
+  -H "X-API-Key: $API_KEY"
+```
+
 创建 Review：
 
 ```bash

@@ -29,6 +29,7 @@ from app.modules.agent_runner.reviews import (
     RequestChangesRequest,
 )
 from app.modules.agent_runner.tasks import enqueue_review
+from app.modules.agent_runner.worker import get_worker_status
 
 router = APIRouter(prefix="/api/agent-runner/v1", tags=["agent-runner"])
 
@@ -143,6 +144,15 @@ def admin_pull_requests(_: None = Depends(require_api_key)) -> dict:
 @router.get("/admin/jobs")
 def admin_list_jobs(_: None = Depends(require_api_key)) -> dict:
     return {"jobs": list_jobs()}
+
+
+@router.get("/admin/workers")
+def admin_worker_status(_: None = Depends(require_api_key)) -> dict:
+    jobs = list_jobs()
+    status = get_worker_status()
+    status["queued_jobs"] = sum(job["status"] == "queued" for job in jobs)
+    status["running_jobs"] = sum(job["status"] == "running" for job in jobs)
+    return status
 
 
 @router.get("/admin/jobs/{job_id}")

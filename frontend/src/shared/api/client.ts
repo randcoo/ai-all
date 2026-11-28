@@ -6,6 +6,7 @@ import type {
   PublishResult,
   ReviewJob,
   ReviewJobDetail,
+  WorkerPoolStatus,
 } from "../../modules/agent-runner/types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -64,6 +65,8 @@ export function createAgentRunnerApi(apiKey: string): AgentRunnerApi {
         apiKey,
         `/admin/jobs/${encodeURIComponent(jobId)}`,
       ),
+    getWorkerStatus: () =>
+      request<WorkerPoolStatus>(apiKey, "/admin/workers"),
     createReview: (input: CreateReviewInput) =>
       request<{ id: string; status: string }>(apiKey, "/reviews", {
         method: "POST",

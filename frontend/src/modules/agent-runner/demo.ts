@@ -298,6 +298,23 @@ export function createDemoApi(): AgentRunnerApi {
 
   return {
     listJobs: async () => clone(jobs),
+    getWorkerStatus: async () => {
+      const running = jobs.filter((item) => item.status === "running");
+      const busy = Math.min(2, running.length);
+      return {
+        configured: 2,
+        alive: 2,
+        idle: 2 - busy,
+        busy,
+        queued_jobs: jobs.filter((item) => item.status === "queued").length,
+        running_jobs: running.length,
+        workers: [0, 1].map((index) => ({
+          name: `review-worker-${index + 1}`,
+          status: index < busy ? "busy" : "idle",
+          job_id: running[index]?.id ?? null,
+        })),
+      };
+    },
     getJob: async (jobId) => clone(findJob(jobId)),
     createReview: async (input: CreateReviewInput) => {
       const id = crypto.randomUUID();

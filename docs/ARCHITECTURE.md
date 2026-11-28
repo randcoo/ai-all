@@ -60,6 +60,7 @@ frontend/tests/                前端测试
 - SQLite WAL 模式。
 - `BEGIN IMMEDIATE` 保证 Job Claim 和 Finding 发布 Claim 的原子性。
 - 两个 daemon Worker 线程，配置上限为 2。
+- Worker 线程状态保存在进程内注册表，`/admin/workers` 返回配置/存活数量、idle/busy、当前 Job 与 SQLite 队列统计。
 - Job 按创建时间顺序领取。
 - 单副本 Kubernetes 使用 `Recreate`，避免多个 Pod 同时写入同一个 SQLite PVC。
 
