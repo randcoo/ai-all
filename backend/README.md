@@ -1,0 +1,165 @@
+# Nexa Backend
+
+> Python + FastAPI 后端，负责 GitHub PR 轮询、Qoder Review、SQLite 队列、人工审核状态机和 GitHub 评论发布。
+
+[返回项目首页](../README.md) · [开发代理约定](../AGENTS.md) · [运行手册](../docs/RUNBOOK.md)
+
+## 后端解决什么问题
+
+Nexa Backend 把一次 PR Review 拆成可追踪、可恢复、可人工控制的步骤：
+
+1. GitHub CLI 发现 open PR；
+2. SQLite 队列创建 Review Job；
+3. Worker 拉取 PR Head 并生成 diff；
+4. Qoder CLI 返回结构化 findings 与中英韩翻译；
+5. 人类审核 findings；
+6. 发布服务只发布 approved 内容；
+7. GitHub Comment/Review ID 回写 SQLite。
+
+```mermaid
+flowchart LR
+    GH[GitHub] --> Poller[GitHub CLI Poller]
+    Poller --> DB[(SQLite)]
+    DB --> Workers[Workers ≤ 2]
+    Workers --> Qoder[Qoder CLI]
+    Qoder --> DB
+    DB --> Human[Human Review]
+    Human --> Publisher[Publication Service]
+    Publisher --> GH
+```
+
+## 技术栈
+
+| 技术 | 用途 |
+| --- | --- |
+| Python 3.11+ | 运行语言 |
+| FastAPI | REST API、依赖注入、OpenAPI |
+| Pydantic 2 | 请求与 Review Schema 校验 |
+| SQLite | 队列、幂等、状态和轮询游标 |
+| Uvicorn | ASGI 服务 |
+| GitHub CLI | PR 轮询与 GitHub API |
+| Git | 克隆仓库、拉取 PR Head、生成 diff |
+| Qoder CLI | 只读代码 Review |
+
+## 目录结构
+
+```text
+backend/
+├── app/
+│   ├── main.py                       FastAPI 入口与 lifespan
+│   ├── api/router.py                 聚合业务模块路由
+│   ├── core/
+│   │   ├── config.py                 环境变量配置
+│   │   └── security.py               API Key 鉴权
+│   └── modules/agent_runner/
+│       ├── router.py                 HTTP API
+│       ├── models.py                 创建 Review 请求模型
+│       ├── reviews.py                Finding / Review Schema
+│       ├── review_schema.json        Qoder 输出 Schema
+│       ├── db.py                     SQLite 表、迁移、事务、状态机
+│       ├── worker.py                 两个 Review Worker 与状态监控
+│       ├── tasks.py                  clone/fetch/diff/Qoder 调用
+│       ├── qoder_path_guard.py       Qoder 工具路径约束
+│       ├── polling.py                GitHub PR 轮询与限流退避
+│       ├── github.py                 gh CLI 与评论/Review 发布
+│       └── publication.py            人工批准后的发布编排
+├── tests/                            自动化测试
+├── requirements.txt                  运行时依赖
+└── requirements-dev.txt              测试依赖
+```
+
+## 本地启动
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements-dev.txt
+
+export API_KEY=dev-key
+export SQLITE_PATH=./data/nexa.db
+export WORKER_ENABLED=0
+export GITHUB_POLL_ENABLED=0
+
+(cd backend && uvicorn app.main:app --reload --port 8000)
+```
+
+- Swagger：`http://localhost:8000/docs`
+- OpenAPI：`http://localhost:8000/openapi.json`
+- 健康检查：`http://localhost:8000/healthz`
+
+除 `/healthz` 和可选 Webhook 外，业务 API 都需要：
+
+```http
+X-API-Key: <API_KEY>
+```
+
+## 运行模式
+
+| 模式 | Worker | Poller | 适用场景 |
+| --- | --- | --- | --- |
+| API 开发 | 关闭 | 关闭 | 调试接口、Swagger、前端联调 |
+| 本地真实 Review | 开启 | 可关闭 | 手动创建 Job 并执行 Qoder |
+| 完整本地流程 | 开启 | 开启 | 轮询真实 GitHub PR 并人工发布 |
+| Kubernetes | 开启 | 开启 | 单副本、PVC、Secret 注入 |
+
+启用真实 Provider 前需要分别认证：
+
+```bash
+gh auth login
+qoder login
+```
+
+Qoder Desktop 登录态不能直接供独立 CLI 使用。容器环境推荐注入 `QODER_PERSONAL_ACCESS_TOKEN`。
+
+## 核心设计
+
+### 1. SQLite 就是队列
+
+Nexa 不依赖 Redis、RQ 或消息中间件。Job Claim 和 Finding 发布 Claim 都通过 `BEGIN IMMEDIATE` 保证原子性。
+
+### 2. Worker 上限为 2
+
+`WORKER_THREADS` 默认是 2，配置层强制限制在 1–2。`/admin/workers` 返回每个 Worker 的 `idle`、`busy`、`stopped` 状态和当前 Job；队列统计基于最近 100 条 Job。
+
+### 3. Review 与发布分离
+
+Qoder 完成后，Job 状态为 `completed`，findings 状态为 `pending`。只有人类明确批准后，发布服务才能 Claim 内容。
+
+### 4. 发布语言与 Review 语言一致
+
+Qoder 在 Review 时生成英文、简体中文和韩文内容。发布接口使用 `language=en|zh|ko` 选择对应文本，缺失翻译时明确失败，不静默混用语言。
+
+### 5. 最小权限与凭据隔离
+
+Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会进入 Qoder 环境，Qoder PAT 也不会进入 GitHub CLI 或 Git 环境。
+
+## 文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [架构与请求生命周期](docs/architecture.md) | 模块边界、线程模型、端到端时序、扩展方式 |
+| [API 参考](docs/api.md) | 路由、鉴权、请求/响应、错误码、调用示例 |
+| [SQLite 数据模型](docs/data-model.md) | ER 图、表字段、迁移、Job/Finding 状态机 |
+| [配置参考](docs/configuration.md) | 环境变量、默认值、本地与 Kubernetes 配置 |
+| [安全模型](docs/security.md) | 信任边界、路径约束、符号链接、凭据隔离 |
+| [测试指南](docs/testing.md) | 测试分层、运行命令、Fixture、变更覆盖要求 |
+
+## 常用命令
+
+```bash
+# 后端测试
+(cd backend && python -m pytest -q)
+
+# 启动 API
+(cd backend && uvicorn app.main:app --reload --port 8000)
+
+# 查看 Worker 与队列
+curl http://localhost:8000/api/agent-runner/v1/admin/workers \
+  -H "X-API-Key: $API_KEY"
+
+# 手动轮询
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/poll \
+  -H "X-API-Key: $API_KEY"
+```
+
+完整认证、Docker、Kubernetes 和故障排查说明见 [运行手册](../docs/RUNBOOK.md)。

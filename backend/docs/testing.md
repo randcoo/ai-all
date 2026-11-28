@@ -1,0 +1,173 @@
+# 后端测试指南
+
+[返回后端总览](../README.md) · [API 参考](api.md) · [安全模型](security.md)
+
+## 1. 测试目标
+
+Nexa 的测试重点不是“所有函数都有覆盖率”，而是验证高风险边界：
+
+- 并发 Claim 不重复；
+- 状态机不跳过人工审核；
+- 外部工具参数和环境变量安全；
+- GitHub 限流与分页行为正确；
+- Qoder 输出非法时不写入半成品；
+- 评论发布失败可恢复；
+- 自建 PR Request changes 能正确回退。
+
+```mermaid
+flowchart TB
+    E2E[Playwright 浏览器流程] --> Integration[API / SQLite 集成测试]
+    Integration --> Unit[Schema / 格式 / 工具单元测试]
+    Unit --> Fixtures[临时 SQLite 与 mock 子进程]
+    E2E --> UI[React Demo / Live 共用交互]
+```
+
+## 2. 运行命令
+
+### 后端
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements-dev.txt
+
+(cd backend && python -m pytest -q)
+```
+
+当前后端测试数量：**106**。
+
+### 前端单元与组件测试
+
+```bash
+(cd frontend && npm ci)
+(cd frontend && npm test)
+(cd frontend && npm run build)
+```
+
+当前前端测试数量：**10**。
+
+### Playwright
+
+```bash
+(cd frontend && npx playwright install chromium)
+(cd frontend && npm run test:e2e)
+```
+
+使用系统 Chromium：
+
+```bash
+CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
+```
+
+当前浏览器流程：**1 passed**，覆盖语言 Tab、单条 Approve + Publish 和居中确认弹窗。
+
+## 3. 测试分层
+
+| 层级 | 位置 | 覆盖内容 |
+| --- | --- | --- |
+| Schema 单测 | `backend/tests/test_models.py`、`test_tasks.py` | 请求校验、Prompt、Qoder envelope |
+| SQLite 集成 | `test_db.py`、`test_publication.py` | 迁移、Claim、状态机、幂等、发布 |
+| GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
+| Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
+| 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |
+| API | `test_api.py` | 鉴权、路由、错误码、Worker 状态 |
+| Worker | `test_worker.py` | idle/busy/stopped 状态统计 |
+| 前端 | `frontend/tests/` | Demo、API 客户端、语言、审核、Worker 卡片 |
+| 浏览器 | `frontend/e2e/` | 真实浏览器交互 |
+
+## 4. Fixture 设计
+
+### SQLite
+
+数据库测试使用 `tmp_path` 和 monkeypatch 替换 `SQLITE_PATH`，每个测试创建独立数据库，不触碰开发数据。
+
+### 子进程
+
+Qoder、Git 和 GitHub CLI 在单元测试中通过 mock 替换，验证：
+
+- 固定 argv；
+- 环境变量删除；
+- 超时参数；
+- 标准输出/错误输出解析；
+- HTTP 非零退出码但带响应体的场景。
+
+测试不会调用真实 Qoder 或发布真实 GitHub 评论。
+
+### Worker
+
+Worker 状态测试注入假线程对象，覆盖 alive、idle、busy 和 stopped，不启动真实后台任务。
+
+## 5. 关键回归场景
+
+### 队列与并发
+
+- 两个线程同时 Claim，Job 不重复；
+- running Job 重启后重新入队；
+- publishing finding 重启后变 failed；
+- 批量发布只 Claim approved；
+- 单条发布只影响指定 finding。
+
+### GitHub Polling
+
+- 101 个 PR 跨页全部入队；
+- 每页独立 ETag；
+- 304 复用页面快照；
+- 后页失败时整体回滚；
+- 主限流与次级限流退避；
+- 空尾页剪枝旧分页链接；
+- Head SHA 不变不重复入队。
+
+### 安全
+
+- `/etc/passwd`、`/proc/self/environ` 等外部路径被拒绝；
+- `../`、`~`、绝对外部 Glob 被拒绝；
+- 符号链接逃逸被拒绝；
+- Bash 工具不可用；
+- Qoder、Git、GitHub CLI 凭据相互隔离。
+
+### 发布
+
+- P0–P3 emoji 格式正确；
+- 中文/韩文使用对应翻译；
+- 不重复展示路径和行号；
+- 截断保留 marker；
+- 自建 PR 回退 COMMENT；
+- 重复 Request changes 不重复提交。
+
+## 6. 手动冒烟测试
+
+自动化测试不能替代真实环境验证。真实流程至少检查：
+
+1. `/healthz` 返回 `{"status":"ok"}`；
+2. `/docs` 和 `/openapi.json` 可访问；
+3. `/admin/workers` 返回正确 Worker 数量；
+4. Poller 能创建 Job 且第二次不重复；
+5. Qoder 能生成结构化 findings；
+6. Findings 在英文、中文、韩文 Tab 正确显示；
+7. 未批准时 GitHub 评论为 0；
+8. 批准并发布后 Comment ID/URL 回写；
+9. 自建 PR Request changes 显示回退提示；
+10. 容器重启后 SQLite 数据保留。
+
+## 7. 新增测试的要求
+
+| 变更 | 必须补充 |
+| --- | --- |
+| 新 API | 鉴权、成功、404/409/422 |
+| 新字段 | 新库、旧库迁移、序列化 |
+| 新状态 | 合法转换、非法转换、恢复 |
+| 新外部命令 | argv、env、超时、错误输出 |
+| 新评论格式 | marker、语言、截断、幂等 |
+| 新 UI 操作 | 单测、构建、Playwright golden path |
+
+## 8. 常见失败排查
+
+| 现象 | 优先检查 |
+| --- | --- |
+| `ModuleNotFoundError` | 是否在 `backend/` 目录运行 pytest |
+| 数据库锁冲突 | 是否遗漏 `BEGIN IMMEDIATE` 或 busy_timeout |
+| Qoder mock 参数不匹配 | argv 是否新增/重排 |
+| GitHub mock 返回不完整 | 是否缺少 `id` 或 `html_url` |
+| Playwright 浏览器启动失败 | Chromium 依赖、`CHROMIUM_PATH`、系统库 |
+| 前端类型错误 | Demo API 是否同步实现新方法 |
+| 状态数量不一致 | Job 列表是否只取最近 100 条 |

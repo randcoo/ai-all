@@ -1,0 +1,112 @@
+# 后端配置参考
+
+[返回后端总览](../README.md) · [运行手册](../../docs/RUNBOOK.md) · [安全模型](security.md)
+
+## 1. 配置加载方式
+
+后端通过环境变量读取配置，不会自动加载 `.env` 文件。本地开发可以手动导出，容器或 Kubernetes 通过环境变量/Secret 注入。
+
+```mermaid
+flowchart LR
+    Env[Environment Variables] --> Config[core/config.py]
+    Example[.env.example] --> Docs[人工参考]
+    Config --> API[FastAPI / CORS / Public URL]
+    Config --> DB[SQLite Path]
+    Config --> Worker[Worker Count / Timeout]
+    Config --> Poller[GitHub Polling]
+    Config --> Qoder[Qoder CLI]
+    Secret[Kubernetes Secret] --> Env
+```
+
+不要把真实 Token 写进 `.env.example`、Kubernetes 示例或命令行历史。
+
+## 2. 核心配置
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `APP_NAME` | `Nexa` | 应用名称 |
+| `API_KEY` | 空，启动时必需 | 管理 API 鉴权 Key |
+| `PUBLIC_BASE_URL` | `http://localhost:8000` | 创建 Job 返回的 status URL 前缀 |
+| `SQLITE_PATH` | `./data/nexa.db` | SQLite 文件路径 |
+| `WORK_ROOT` | `/tmp/nexa` | clone/fetch 临时目录 |
+| `COMMAND_TIMEOUT_SECONDS` | `900` | Git/Qoder 子进程超时 |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 允许的前端 Origin，逗号分隔 |
+
+`API_KEY` 为空时应用启动失败。生产环境应使用足够长的随机值，并通过 Secret 注入。
+
+## 3. GitHub 配置
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | 空 | GitHub CLI 与 Git 拉取凭据 |
+| `GITHUB_WEBHOOK_SECRET` | 空 | 可选 Webhook HMAC Secret |
+| `GITHUB_POLL_ENABLED` | `0` | 只有值为 `1` 时启动 Poller |
+| `GITHUB_POLL_REPOSITORIES` | 空 | 逗号分隔的 `owner/repo` |
+| `GITHUB_POLL_INTERVAL_SECONDS` | `300` | 正常轮询间隔，最小 30 秒 |
+| `GITHUB_POLL_BACKOFF_SECONDS` | `900` | 无明确 reset 时的退避，最小 60 秒 |
+
+Poller 使用 REST core API，不使用额度较低的 Search API。手动 `/admin/poll` 与后台 Poller 共用限流和幂等逻辑。
+
+## 4. Qoder 配置
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `QODER_COMMAND` | `qoder` | Qoder CLI 可执行文件 |
+| `QODER_CONFIG_DIR` | `/data/qoder` | Qoder 配置目录 |
+| `QODER_MODEL` | 空 | 可选模型名称或 ID |
+| `QODER_MAX_TURNS` | `20` | 单次 Review 最大轮数，最小 1 |
+| `QODER_PERSONAL_ACCESS_TOKEN` | 空 | 容器部署推荐认证方式 |
+
+本地使用 `qoder login` 时，将 `QODER_CONFIG_DIR` 指向登录配置目录。Qoder Desktop 登录态不能直接供独立 CLI 使用。
+
+## 5. Worker 配置
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `WORKER_ENABLED` | `1` | 只有值为 `1` 时启动 Worker |
+| `WORKER_THREADS` | `2` | Review 并发数，服务端限制为 1–2 |
+
+关闭 Worker 后 API 和 Poller 仍可运行，Job 会保持 queued。Worker 状态可通过 `/admin/workers` 查看。
+
+## 6. 本地开发示例
+
+```bash
+export API_KEY=dev-key
+export SQLITE_PATH=./data/nexa.db
+export WORK_ROOT=/tmp/nexa
+export WORKER_ENABLED=0
+export GITHUB_POLL_ENABLED=0
+export CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+```
+
+真实 Review：
+
+```bash
+export GITHUB_TOKEN="$(gh auth token)"
+export QODER_CONFIG_DIR="$HOME/.qoder"
+export WORKER_ENABLED=1
+export GITHUB_POLL_ENABLED=1
+export GITHUB_POLL_REPOSITORIES="randcoo/ai-factory"
+```
+
+## 7. Kubernetes 配置
+
+Secret 需要三个键：
+
+- `api-key`
+- `github-token`
+- `qoder-token`
+
+Deployment 将 Secret 映射为环境变量，并将 SQLite 路径放在 PVC。不要在 YAML 中直接写真实 Token。
+
+## 8. 配置检查清单
+
+- `API_KEY` 已设置且不是示例值；
+- `SQLITE_PATH` 位于持久化目录；
+- `WORK_ROOT` 可写且不在仓库内；
+- Worker 数量不超过 2；
+- Poller 仓库格式为 `owner/repo`；
+- Qoder 已独立登录或注入 PAT；
+- GitHub Token 有仓库读取与 PR 评论写入权限；
+- CORS Origin 与实际前端地址一致；
+- 日志和错误响应中没有凭据。

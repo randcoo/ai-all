@@ -1,0 +1,288 @@
+# Backend API 参考
+
+[返回后端总览](../README.md) · [数据模型](data-model.md) · [运行手册](../../docs/RUNBOOK.md)
+
+## 1. 基本信息
+
+- Base URL：`/api/agent-runner/v1`
+- 数据格式：JSON
+- 鉴权：除 `/healthz` 和可选 Webhook 外，请求头需要 `X-API-Key`
+- 在线文档：`/docs`
+- OpenAPI：`/openapi.json`
+
+```mermaid
+sequenceDiagram
+    participant C as Console / Client
+    participant A as FastAPI
+    participant S as Service Layer
+    participant D as SQLite
+    C->>A: Request + X-API-Key
+    A->>A: require_api_key
+    A->>A: Pydantic validation
+    A->>S: business operation
+    S->>D: transaction / query
+    D-->>S: result
+    S-->>A: domain result
+    A-->>C: JSON or HTTP error
+```
+
+## 2. 路由总览
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/healthz` | 否 | 健康检查 |
+| `POST` | `/reviews` | 是 | 创建 Review Job |
+| `GET` | `/reviews/{job_id}` | 是 | 查询基础 Job 信息 |
+| `POST` | `/webhooks/github` | HMAC | 可选兼容 Webhook，当前主流程不使用 |
+| `POST` | `/admin/poll` | 是 | 手动轮询配置仓库 |
+| `GET` | `/admin/jobs` | 是 | Job 列表、P 等级与审核统计 |
+| `GET` | `/admin/workers` | 是 | Worker 与队列状态 |
+| `GET` | `/admin/jobs/{job_id}` | 是 | Job 详情与 findings |
+| `PATCH` | `/admin/findings/{finding_id}` | 是 | 编辑 finding |
+| `POST` | `/admin/findings/{finding_id}/decision` | 是 | 批准、拒绝或要求修改 |
+| `POST` | `/admin/findings/{finding_id}/publish` | 是 | 批准并发布单条 finding |
+| `POST` | `/admin/jobs/{job_id}/publish` | 是 | 批量发布 approved findings |
+| `POST` | `/admin/jobs/{job_id}/retry-failed` | 是 | 重试发布失败的 findings |
+| `POST` | `/admin/jobs/{job_id}/request-changes` | 是 | 提交 Request changes Review |
+
+## 3. 创建 Review
+
+```http
+POST /api/agent-runner/v1/reviews
+X-API-Key: dev-key
+Idempotency-Key: review-1
+Content-Type: application/json
+```
+
+```json
+{
+  "repository": "randcoo/ai-factory",
+  "pr_number": 1,
+  "base_branch": "main",
+  "head_sha": "9e08588d1cc3e2c47dc923b54bc1b171de631825",
+  "mode": "standard",
+  "custom_prompt": null,
+  "source": "api",
+  "comment_enabled": false
+}
+```
+
+`head_sha` 是可选的；轮询和 Webhook 会传入真实 Head SHA。`Idempotency-Key` 相同且 API Key 相同时返回同一个 Job。
+
+成功响应：
+
+```json
+{
+  "id": "549f22c8-f763-4797-a960-98d5230ba476",
+  "status": "queued",
+  "status_url": "http://localhost:8000/api/agent-runner/v1/reviews/549f22c8-f763-4797-a960-98d5230ba476"
+}
+```
+
+## 4. 查询 Job 与 Findings
+
+```http
+GET /api/agent-runner/v1/admin/jobs/{job_id}
+X-API-Key: dev-key
+```
+
+详情响应除 Job 字段外还包含：
+
+- `findings[]`
+- `finding_count`
+- `p0_count`–`p3_count`
+- `pending_count`
+- `approved_count`
+- `changes_requested_count`
+- `published_count`
+- `failed_count`
+
+每个 finding 包含英文内容和 `translations.zh` / `translations.ko`。
+
+## 5. Worker 状态
+
+```http
+GET /api/agent-runner/v1/admin/workers
+X-API-Key: dev-key
+```
+
+```json
+{
+  "configured": 2,
+  "alive": 2,
+  "idle": 2,
+  "busy": 0,
+  "queued_jobs": 0,
+  "running_jobs": 0,
+  "workers": [
+    {"name": "review-worker-1", "status": "idle", "job_id": null},
+    {"name": "review-worker-2", "status": "idle", "job_id": null}
+  ]
+}
+```
+
+`status` 可能为 `starting`、`idle`、`busy`、`stopped`。`queued_jobs` 与 `running_jobs` 来自最近 100 条 Job，不是无限历史计数。
+
+## 6. 编辑与审核 Finding
+
+### 6.1 编辑
+
+```http
+PATCH /api/agent-runner/v1/admin/findings/{finding_id}
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{
+  "title": "Handle zero divisor before division",
+  "body": "The demo crashes when divisor is zero.",
+  "suggestion": "Validate divisor and raise ValueError.",
+  "reviewer_note": "Tightened wording."
+}
+```
+
+编辑后 finding 会重置为 `pending`，旧翻译会被清除，必须重新审核。
+
+### 6.2 审核决策
+
+```http
+POST /api/agent-runner/v1/admin/findings/{finding_id}/decision
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{
+  "decision": "approved",
+  "reviewer_note": "Confirmed valid."
+}
+```
+
+`decision` 支持：
+
+- `approved`
+- `rejected`
+- `request_changes`
+
+## 7. 发布
+
+### 7.1 单条 Approve + Publish
+
+```http
+POST /api/agent-runner/v1/admin/findings/{finding_id}/publish
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{"language": "zh"}
+```
+
+该接口会先批准 finding，再原子 Claim 并发布。语言支持 `en`、`zh`、`ko`，默认 `en`。
+
+### 7.2 批量发布
+
+```http
+POST /api/agent-runner/v1/admin/jobs/{job_id}/publish
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{"language": "en"}
+```
+
+响应：
+
+```json
+{"claimed": 2, "published": 2, "failed": 0}
+```
+
+未批准的 finding 不会被发布。
+
+### 7.3 重试失败发布
+
+```http
+POST /api/agent-runner/v1/admin/jobs/{job_id}/retry-failed
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{"language": "ko"}
+```
+
+## 8. Request changes
+
+先标记至少一条 finding：
+
+```http
+POST /api/agent-runner/v1/admin/findings/{finding_id}/decision
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{
+  "decision": "request_changes",
+  "reviewer_note": "Please handle the zero divisor."
+}
+```
+
+再提交 Review：
+
+```http
+POST /api/agent-runner/v1/admin/jobs/{job_id}/request-changes
+X-API-Key: dev-key
+Content-Type: application/json
+```
+
+```json
+{"language": "en"}
+```
+
+非自建 PR 使用 `REQUEST_CHANGES`。如果 PR 作者就是当前 GitHub 用户，则自动回退：
+
+```json
+{
+  "id": 78,
+  "html_url": "https://github.com/owner/repo/pull/1#review-78",
+  "event": "COMMENT",
+  "fallback": "self_authored_comment",
+  "already_requested": false
+}
+```
+
+同一 Job 重复提交会返回已有 Review，不产生重复请求。
+
+## 9. 错误码
+
+| 状态码 | 含义 | 常见原因 |
+| --- | --- | --- |
+| `401` | 未鉴权 | 缺少或错误 `X-API-Key` |
+| `404` | 资源不存在 | Job/Finding ID 不存在 |
+| `409` | 状态冲突 | Job 未完成、finding 已发布、无 approved 内容、无 changes_requested |
+| `422` | 参数非法 | 仓库名、SHA、语言、路径或行号不合法 |
+| `503` | 存储不可用 | SQLite 不可访问 |
+
+错误响应格式：
+
+```json
+{"detail": "Finding is already published"}
+```
+
+## 10. 调用示例
+
+```bash
+curl http://localhost:8000/api/agent-runner/v1/admin/workers \
+  -H "X-API-Key: $API_KEY"
+
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/poll \
+  -H "X-API-Key: $API_KEY"
+
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/findings/<finding-id>/publish \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language":"zh"}'
+```
