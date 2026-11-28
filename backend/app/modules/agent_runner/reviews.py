@@ -5,14 +5,22 @@ from pydantic import BaseModel, Field, model_validator
 
 Severity = Literal["P0", "P1", "P2", "P3"]
 Side = Literal["LEFT", "RIGHT"]
+ReviewLanguage = Literal["en", "zh", "ko"]
 FindingStatus = Literal[
     "pending",
     "approved",
     "rejected",
+    "changes_requested",
     "publishing",
     "published",
     "failed",
 ]
+
+
+class LocalizedFinding(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    body: str = Field(..., min_length=1, max_length=10_000)
+    suggestion: str = Field(..., min_length=1, max_length=10_000)
 
 
 class FindingInput(BaseModel):
@@ -23,6 +31,7 @@ class FindingInput(BaseModel):
     side: Side = "RIGHT"
     body: str = Field(..., min_length=1, max_length=10_000)
     suggestion: str = Field(..., min_length=1, max_length=10_000)
+    translations: dict[Literal["zh", "ko"], LocalizedFinding] | None = None
 
     @model_validator(mode="after")
     def validate_path(self):
@@ -59,8 +68,16 @@ class FindingUpdate(BaseModel):
 
 
 class FindingDecision(BaseModel):
-    decision: Literal["approved", "rejected"]
+    decision: Literal["approved", "rejected", "request_changes"]
     reviewer_note: str | None = Field(None, max_length=4000)
+
+
+class PublishRequest(BaseModel):
+    language: ReviewLanguage = "en"
+
+
+class RequestChangesRequest(BaseModel):
+    language: ReviewLanguage = "en"
 
 
 def parse_structured_review(raw_output: str) -> StructuredReview:

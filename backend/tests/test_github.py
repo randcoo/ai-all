@@ -206,3 +206,72 @@ def test_finding_comment_preserves_marker_when_truncated() -> None:
     assert len(comment) <= 60_000
     assert "_Review truncated._" in comment
     assert comment.endswith("<!-- nexa-agent-runner:finding:finding-1 -->")
+
+
+def test_finding_comment_is_concise_and_localized() -> None:
+    finding = {
+        "id": "finding-2",
+        "severity": "P1",
+        "title": "Crash on zero divisor",
+        "path": "calculator.py",
+        "line": 6,
+        "body": "The script crashes.",
+        "suggestion": "Handle zero.",
+        "translations": {
+            "zh": {
+                "title": "除数为零时崩溃",
+                "body": "脚本崩溃。",
+                "suggestion": "处理零值。",
+            }
+        },
+    }
+
+    comment = github.build_finding_comment(finding, "zh")
+
+    assert comment.startswith("🟠 **P1** — 除数为零时崩溃")
+    assert "脚本崩溃。" in comment
+    assert "**建议**" in comment
+    assert "calculator.py" not in comment
+    assert "位置" not in comment
+    assert comment.endswith("<!-- nexa-agent-runner:finding:finding-2 -->")
+
+
+def test_finding_comment_rejects_missing_translation() -> None:
+    finding = {
+        "id": "finding-3",
+        "severity": "P2",
+        "title": "Issue",
+        "body": "Problem.",
+        "suggestion": "Fix.",
+    }
+
+    with pytest.raises(ValueError, match="ko translation"):
+        github.build_finding_comment(finding, "ko")
+
+
+def test_request_changes_review_uses_github_review_api(monkeypatch) -> None:
+    captured = {}
+
+    def fake_github_api(endpoint, **kwargs):
+        captured["endpoint"] = endpoint
+        captured["kwargs"] = kwargs
+        return 200, {}, json.dumps(
+            {"id": 55, "html_url": "https://github.com/openai/codex/pull/7825#review-55"}
+        )
+
+    monkeypatch.setattr(github, "github_api", fake_github_api)
+
+    result = github.post_pull_request_review_request_changes(
+        "openai/codex",
+        7825,
+        "a" * 40,
+        "## Changes requested",
+    )
+
+    assert captured["endpoint"] == "repos/openai/codex/pulls/7825/reviews"
+    assert captured["kwargs"]["payload"] == {
+        "body": "## Changes requested",
+        "commit_id": "a" * 40,
+        "event": "REQUEST_CHANGES",
+    }
+    assert result["id"] == 55

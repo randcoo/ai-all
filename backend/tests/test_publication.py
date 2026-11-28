@@ -24,6 +24,18 @@ def _review() -> StructuredReview:
                 line=42,
                 body="First problem.",
                 suggestion="First fix.",
+                translations={
+                    "zh": {
+                        "title": "第一个问题",
+                        "body": "第一个问题描述。",
+                        "suggestion": "第一个修复建议。",
+                    },
+                    "ko": {
+                        "title": "첫 번째 문제",
+                        "body": "첫 번째 문제 설명입니다.",
+                        "suggestion": "첫 번째 수정 제안입니다.",
+                    },
+                },
             ),
             FindingInput(
                 severity="P2",
@@ -104,3 +116,71 @@ def test_publish_requires_completed_job_and_head_sha(database) -> None:
 
     with pytest.raises(ValueError, match="must complete"):
         publication.publish_approved_findings(job_id)
+
+
+def test_publish_uses_selected_language(database, monkeypatch) -> None:
+    job_id = _job()
+    finding = db.list_findings(job_id)[0]
+    db.set_finding_decision(finding["id"], "approved")
+    captured = []
+
+    def fake_post(**kwargs):
+        captured.append(kwargs)
+        return {"id": 125, "html_url": "https://github.com/comment/125"}
+
+    monkeypatch.setattr(publication, "post_pull_request_inline_comment", fake_post)
+
+    publication.publish_approved_findings(job_id, "zh")
+
+    assert "第一个问题" in captured[0]["body"]
+    assert "**建议**" in captured[0]["body"]
+    assert "src/auth.py" not in captured[0]["body"]
+
+
+def test_approve_and_publish_only_one_finding(database, monkeypatch) -> None:
+    job_id = _job()
+    findings = db.list_findings(job_id)
+    captured = []
+
+    def fake_post(**kwargs):
+        captured.append(kwargs)
+        return {"id": 126, "html_url": "https://github.com/comment/126"}
+
+    monkeypatch.setattr(publication, "post_pull_request_inline_comment", fake_post)
+
+    result = publication.approve_and_publish_finding(findings[0]["id"], "ko")
+
+    assert result == {"claimed": 1, "published": 1, "failed": 0}
+    assert len(captured) == 1
+    assert "첫 번째 문제" in captured[0]["body"]
+    assert [item["status"] for item in db.list_findings(job_id)] == [
+        "published",
+        "pending",
+    ]
+
+
+def test_request_changes_posts_review_once(database, monkeypatch) -> None:
+    job_id = _job()
+    finding = db.list_findings(job_id)[0]
+    db.set_finding_decision(finding["id"], "request_changes")
+    captured = []
+
+    def fake_review(**kwargs):
+        captured.append(kwargs)
+        return {"id": 77, "html_url": "https://github.com/review/77"}
+
+    monkeypatch.setattr(
+        publication,
+        "post_pull_request_review_request_changes",
+        fake_review,
+    )
+
+    first = publication.request_changes(job_id, "zh")
+    second = publication.request_changes(job_id, "zh")
+
+    assert first["id"] == 77
+    assert first["already_requested"] is False
+    assert second["already_requested"] is True
+    assert len(captured) == 1
+    assert "第一个问题" in captured[0]["body"]
+    assert captured[0]["commit_id"] == "a" * 40

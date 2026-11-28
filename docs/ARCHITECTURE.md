@@ -48,6 +48,7 @@ frontend/src/
       api.ts / types.ts       模块接口与类型
       demo.ts                 浏览器内存 Demo
       format.ts               展示格式
+      i18n.ts                 三语 Finding 文案与回退
   styles.css                  平台设计系统
 frontend/tests/                前端测试
 ```
@@ -64,12 +65,13 @@ frontend/tests/                前端测试
 
 ## 4. 人工审核发布
 
-1. Qoder 生成结构化 findings，全部保存为 `pending`。
-2. 人类编辑、批准或拒绝。
-3. 发布接口只 Claim `approved` findings，并原子转换为 `publishing`。
-4. 每条 finding 独立调用 GitHub inline comment API。
+1. Qoder 生成结构化 findings 及中文/韩文翻译，全部保存为 `pending`。
+2. 人类编辑、批准、拒绝或要求修改。
+3. 单条 Approve + Publish 和批量发布都只 Claim `approved` findings，并原子转换为 `publishing`。
+4. 每条 finding 按选择的语言生成简洁 inline comment，并调用 GitHub inline comment API。
 5. 成功保存 Comment ID/URL；失败保存错误并进入 `failed`。
 6. 重试接口把 `failed` 恢复为 `approved` 后重新发布。
+7. `changes_requested` findings 可汇总为 GitHub `REQUEST_CHANGES` Review，并保存 Review ID/URL 防止重复提交。
 
 该设计确保未审核内容不会进入 PR，且单条发布失败不会阻塞其他 finding。
 

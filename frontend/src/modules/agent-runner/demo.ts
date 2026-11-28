@@ -40,6 +40,7 @@ function job(
     p3_count: 0,
     pending_count: 0,
     approved_count: 0,
+    changes_requested_count: 0,
     published_count: 0,
     failed_count: 0,
     ...value,
@@ -56,6 +57,7 @@ function finding(
     side: "RIGHT",
     body: "The current implementation does not handle the failure path.",
     suggestion: "Catch the error, preserve the original cause, and return a clear response.",
+    translations: null,
     status: "pending",
     reviewer_note: null,
     github_comment_id: null,
@@ -95,6 +97,18 @@ function seedJobs(): ReviewJobDetail[] {
           line: 42,
           body: "Expired access tokens are passed into the refresh flow. The refresh endpoint can accept a token that should already be invalid, extending the session beyond its intended lifetime.",
           suggestion: "Reject the request when `exp` is in the past before attempting refresh, and return the existing invalid-token response.",
+          translations: {
+            zh: {
+              title: "刷新前验证令牌过期时间",
+              body: "已过期的访问令牌被传入刷新流程，导致会话超出预期有效期。",
+              suggestion: "当 exp 已过期时拒绝请求，并返回现有的无效令牌响应。",
+            },
+            ko: {
+              title: "토큰 갱신 전 만료 시간 검증",
+              body: "만료된 접근 토큰이 갱신 흐름으로 전달되어 세션이 예상보다 연장됩니다.",
+              suggestion: "exp가 과거이면 요청을 거부하고 기존 잘못된 토큰 응답을 반환하세요.",
+            },
+          },
         }),
         finding({
           id: "finding-refresh-race",
@@ -224,6 +238,8 @@ function syncJob(value: ReviewJobDetail): ReviewJobDetail {
     reviewStatus = "published";
   } else if (count("pending") > 0) {
     reviewStatus = "awaiting_review";
+  } else if (count("changes_requested") > 0) {
+    reviewStatus = "changes_requested";
   } else {
     reviewStatus = "approved";
   }
@@ -237,6 +253,7 @@ function syncJob(value: ReviewJobDetail): ReviewJobDetail {
     p3_count: severityCount("P3"),
     pending_count: count("pending"),
     approved_count: count("approved"),
+    changes_requested_count: count("changes_requested"),
     published_count: count("published"),
     failed_count: count("failed"),
     review_status: reviewStatus,
@@ -261,9 +278,13 @@ export function createDemoApi(): AgentRunnerApi {
     throw new Error("Finding not found");
   };
 
-  const publish = (jobId: string) => {
+  const publish = (jobId: string, findingId?: string) => {
     const value = findJob(jobId);
-    const approved = value.findings.filter((item) => item.status === "approved");
+    const approved = value.findings.filter(
+      (item) =>
+        item.status === "approved" &&
+        (!findingId || item.id === findingId),
+    );
     for (const item of approved) {
       item.status = "published";
       item.github_comment_id = 900000 + jobs.indexOf(value);
@@ -313,11 +334,17 @@ export function createDemoApi(): AgentRunnerApi {
     },
     decideFinding: async (findingId, decision, reviewerNote) => {
       const { job: parent, finding: current } = findFinding(findingId);
-      current.status = decision;
+      current.status = decision === "request_changes" ? "changes_requested" : decision;
       current.reviewer_note = reviewerNote || null;
       current.updated_at = new Date().toISOString();
       jobs = jobs.map((item) => (item.id === parent.id ? syncJob(item) : item));
       return clone(current);
+    },
+    publishFinding: async (findingId) => {
+      const { finding: current } = findFinding(findingId);
+      current.status = "approved";
+      current.updated_at = new Date().toISOString();
+      return publish(current.job_id, findingId);
     },
     publishJob: async (jobId) => publish(jobId),
     retryFailed: async (jobId) => {
@@ -330,6 +357,14 @@ export function createDemoApi(): AgentRunnerApi {
       jobs = jobs.map((item) => (item.id === jobId ? syncJob(item) : item));
       const result = publish(jobId);
       return { ...result, retried: failed.length };
+    },
+    requestChanges: async (jobId) => {
+      const value = findJob(jobId);
+      return {
+        id: 910000 + jobs.indexOf(value),
+        html_url: `https://github.com/${value.request.repository}/pull/${value.request.pr_number}#review-910000`,
+        already_requested: false,
+      };
     },
   };
 }

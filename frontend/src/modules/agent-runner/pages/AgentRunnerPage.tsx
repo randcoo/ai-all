@@ -4,6 +4,7 @@ import { Icon } from "../../../shared/components/Icon";
 import { CreateReviewDialog } from "../components/CreateReviewDialog";
 import { EditFindingDialog } from "../components/EditFindingDialog";
 import { FindingCard } from "../components/FindingCard";
+import { findingCopy, languageLabels } from "../i18n";
 import {
   formatDate,
   jobStatusLabels,
@@ -16,6 +17,7 @@ import type {
   Finding,
   ReviewJob,
   ReviewJobDetail,
+  ReviewLanguage,
   Severity,
 } from "../types";
 
@@ -40,6 +42,8 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
   const [editing, setEditing] = useState<Finding | null>(null);
   const [busyFinding, setBusyFinding] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [findingLanguage, setFindingLanguage] = useState<ReviewLanguage>("en");
+  const [publishLanguage, setPublishLanguage] = useState<ReviewLanguage>("en");
 
   const loadJobs = useCallback(
     async (silent = false) => {
@@ -134,12 +138,19 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
     });
   }, [detail, findingStatus, severity]);
 
-  const decide = async (finding: Finding, decision: "approved" | "rejected") => {
+  const decide = async (
+    finding: Finding,
+    decision: "approved" | "rejected" | "request_changes",
+  ) => {
     setBusyFinding(finding.id);
     setError(null);
     try {
       await api.decideFinding(finding.id, decision);
-      setNotice(`Finding ${decision}.`);
+      setNotice(
+        decision === "request_changes"
+          ? "Changes requested."
+          : `Finding ${decision}.`,
+      );
       await refreshAll();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update finding");
@@ -152,20 +163,56 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
     if (!detail) return;
     const message = retry
       ? "Retry all failed publications for this review?"
-      : `Publish ${pluralize(detail.approved_count, "approved finding")} as inline comments?`;
+      : `Publish ${pluralize(detail.approved_count, "approved finding")} in ${languageLabels[publishLanguage]} as inline comments?`;
     if (!window.confirm(message)) return;
     setPublishing(true);
     setError(null);
     try {
       const result = retry
-        ? await api.retryFailed(detail.id)
-        : await api.publishJob(detail.id);
+        ? await api.retryFailed(detail.id, publishLanguage)
+        : await api.publishJob(detail.id, publishLanguage);
       setNotice(
         `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
       );
       await refreshAll();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not publish findings");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const publishOne = async (finding: Finding) => {
+    const message = `Approve and publish this finding in ${languageLabels[publishLanguage]} as an inline comment?`;
+    if (!window.confirm(message)) return;
+    setBusyFinding(finding.id);
+    setError(null);
+    try {
+      const result = await api.publishFinding(finding.id, publishLanguage);
+      setNotice(
+        `${result.published} published${result.failed ? `, ${result.failed} failed` : ""}.`,
+      );
+      await refreshAll();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not publish finding");
+    } finally {
+      setBusyFinding(null);
+    }
+  };
+
+  const submitRequestChanges = async () => {
+    if (!detail) return;
+    if (!window.confirm(
+      `Submit a GitHub Request changes review for ${detail.changes_requested_count} findings?`,
+    )) return;
+    setPublishing(true);
+    setError(null);
+    try {
+      await api.requestChanges(detail.id, publishLanguage);
+      setNotice("Changes requested on PR.");
+      await refreshAll();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not request changes");
     } finally {
       setPublishing(false);
     }
@@ -366,6 +413,36 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                   </div>
                 </div>
                 <div className="detail-actions">
+                  {detail.status === "completed" && (
+                    <label className="publish-language-control">
+                      <span>{findingCopy[publishLanguage].publishLanguage}</span>
+                      <select
+                        value={publishLanguage}
+                        onChange={(event) =>
+                          setPublishLanguage(event.target.value as ReviewLanguage)
+                        }
+                        aria-label="Publish language"
+                      >
+                        {(Object.keys(languageLabels) as ReviewLanguage[]).map(
+                          (language) => (
+                            <option key={language} value={language}>
+                              {languageLabels[language]}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                  )}
+                  {detail.changes_requested_count > 0 && (
+                    <button
+                      className="button button-secondary"
+                      onClick={() => void submitRequestChanges()}
+                      disabled={publishing || detail.status !== "completed"}
+                    >
+                      <Icon name="alert" size={15} />
+                      {findingCopy[publishLanguage].requestChangesOnPr} ({detail.changes_requested_count})
+                    </button>
+                  )}
                   {detail.failed_count > 0 && (
                     <button
                       className="button button-secondary"
@@ -424,30 +501,49 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                   <h3>Findings</h3>
                   <span>{pluralize(detail.findings.length, "actionable issue")}</span>
                 </div>
-                <div className="finding-filters">
-                  <select
-                    value={severity}
-                    onChange={(event) => setSeverity(event.target.value)}
-                    aria-label="Filter findings by severity"
-                  >
-                    <option value="all">All priorities</option>
-                    <option value="P0">P0</option>
-                    <option value="P1">P1</option>
-                    <option value="P2">P2</option>
-                    <option value="P3">P3</option>
-                  </select>
-                  <select
-                    value={findingStatus}
-                    onChange={(event) => setFindingStatus(event.target.value)}
-                    aria-label="Filter findings by status"
-                  >
-                    <option value="all">All decisions</option>
-                    <option value="pending">Pending</option>
-                    <option value="approved">Approved</option>
-                    <option value="rejected">Rejected</option>
-                    <option value="published">Published</option>
-                    <option value="failed">Failed</option>
-                  </select>
+                <div className="findings-controls">
+                  <div className="language-tabs" role="tablist" aria-label="Finding language">
+                    {(Object.keys(languageLabels) as ReviewLanguage[]).map(
+                      (language) => (
+                        <button
+                          key={language}
+                          type="button"
+                          role="tab"
+                          aria-selected={findingLanguage === language}
+                          className={findingLanguage === language ? "active" : ""}
+                          onClick={() => setFindingLanguage(language)}
+                        >
+                          {languageLabels[language]}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <div className="finding-filters">
+                    <select
+                      value={severity}
+                      onChange={(event) => setSeverity(event.target.value)}
+                      aria-label="Filter findings by severity"
+                    >
+                      <option value="all">All priorities</option>
+                      <option value="P0">P0</option>
+                      <option value="P1">P1</option>
+                      <option value="P2">P2</option>
+                      <option value="P3">P3</option>
+                    </select>
+                    <select
+                      value={findingStatus}
+                      onChange={(event) => setFindingStatus(event.target.value)}
+                      aria-label="Filter findings by status"
+                    >
+                      <option value="all">All decisions</option>
+                      <option value="pending">Pending</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                      <option value="changes_requested">Changes requested</option>
+                      <option value="published">Published</option>
+                      <option value="failed">Failed</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -469,9 +565,11 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
                   <FindingCard
                     key={finding.id}
                     finding={finding}
+                    language={findingLanguage}
                     busy={busyFinding === finding.id}
                     onEdit={setEditing}
                     onDecision={(item, decision) => void decide(item, decision)}
+                    onPublish={(item) => void publishOne(item)}
                   />
                 ))}
               </div>

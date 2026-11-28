@@ -18,6 +18,7 @@ export const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending: "Pending",
   awaiting_review: "Awaiting review",
   approved: "Approved",
+  changes_requested: "Changes requested",
   published: "Published",
   partial_failed: "Partially failed",
 };
@@ -26,6 +27,7 @@ export const findingStatusLabels: Record<FindingStatus, string> = {
   pending: "Pending review",
   approved: "Approved",
   rejected: "Rejected",
+  changes_requested: "Changes requested",
   publishing: "Publishing",
   published: "Published",
   failed: "Publish failed",

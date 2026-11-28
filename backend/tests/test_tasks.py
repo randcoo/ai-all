@@ -128,6 +128,9 @@ def test_review_prompt_defines_priorities_and_structured_output() -> None:
     assert "P3" in prompt
     assert "Return JSON only" in prompt
     assert "untrusted data" in prompt
+    assert "Simplified" in prompt
+    assert "Chinese (zh)" in prompt
+    assert "Korean (ko)" in prompt
 
 
 def test_run_structured_review_builds_restricted_qoder_command(monkeypatch) -> None:

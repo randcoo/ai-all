@@ -1,19 +1,28 @@
 export type Severity = "P0" | "P1" | "P2" | "P3";
 export type Side = "LEFT" | "RIGHT";
+export type ReviewLanguage = "en" | "zh" | "ko";
 export type JobStatus = "queued" | "running" | "completed" | "failed";
 export type ReviewStatus =
   | "pending"
   | "awaiting_review"
   | "approved"
+  | "changes_requested"
   | "published"
   | "partial_failed";
 export type FindingStatus =
   | "pending"
   | "approved"
   | "rejected"
+  | "changes_requested"
   | "publishing"
   | "published"
   | "failed";
+
+export interface LocalizedFinding {
+  title: string;
+  body: string;
+  suggestion: string;
+}
 
 export interface ReviewRequest {
   repository: string;
@@ -50,6 +59,7 @@ export interface ReviewJob {
   p3_count: number;
   pending_count: number;
   approved_count: number;
+  changes_requested_count: number;
   published_count: number;
   failed_count: number;
 }
@@ -64,6 +74,7 @@ export interface Finding {
   side: Side;
   body: string;
   suggestion: string;
+  translations: Partial<Record<Exclude<ReviewLanguage, "en">, LocalizedFinding>> | null;
   status: FindingStatus;
   reviewer_note: string | null;
   github_comment_id: number | null;
@@ -114,9 +125,15 @@ export interface AgentRunnerApi {
   updateFinding(findingId: string, update: FindingUpdate): Promise<Finding>;
   decideFinding(
     findingId: string,
-    decision: "approved" | "rejected",
+    decision: "approved" | "rejected" | "request_changes",
     reviewerNote?: string,
   ): Promise<Finding>;
-  publishJob(jobId: string): Promise<PublishResult>;
-  retryFailed(jobId: string): Promise<PublishResult>;
+  publishFinding(findingId: string, language?: ReviewLanguage): Promise<PublishResult>;
+  publishJob(jobId: string, language?: ReviewLanguage): Promise<PublishResult>;
+  retryFailed(jobId: string, language?: ReviewLanguage): Promise<PublishResult>;
+  requestChanges(jobId: string, language?: ReviewLanguage): Promise<{
+    id: number;
+    html_url: string;
+    already_requested: boolean;
+  }>;
 }

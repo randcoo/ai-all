@@ -11,9 +11,12 @@ test("human approval publishes only approved findings", async ({ page }) => {
   const finding = page.locator("article").filter({
     hasText: "Validate token expiry before refreshing",
   });
-  await finding.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByText("Finding approved.")).toBeVisible();
+  await page.getByRole("tab", { name: "简体中文" }).click();
+  await expect(
+    page.getByRole("heading", { name: "刷新前验证令牌过期时间" }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "English" }).click();
 
-  await page.getByRole("button", { name: "Publish approved (2)" }).click();
-  await expect(page.getByText("2 published.")).toBeVisible();
+  await finding.getByRole("button", { name: "Approve + publish", exact: true }).click();
+  await expect(page.getByText("1 published.")).toBeVisible();
 });

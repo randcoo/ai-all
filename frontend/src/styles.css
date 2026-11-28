@@ -304,6 +304,14 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .findings-header h3 { color: #202a3d; font-size: 14px; }
 .findings-header > div:first-child > span { color: #8a94a5; font-size: 10px; }
 .finding-filters { display: flex; gap: 7px; }
+.findings-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.language-tabs { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid #e4e8ef; border-radius: 8px; background: #f7f8fb; }
+.language-tabs button { padding: 5px 9px; border: 0; border-radius: 5px; outline: 0; color: #7b8596; background: transparent; font-size: 9px; font-weight: 600; cursor: pointer; }
+.language-tabs button:hover { color: #4a5569; }
+.language-tabs button.active { color: #5b57c9; background: #fff; box-shadow: 0 1px 4px rgba(30, 42, 68, 0.1); }
+.publish-language-control { display: flex; align-items: center; gap: 6px; color: #8a94a5; font-size: 9px; }
+.publish-language-control select { height: 31px; padding: 0 22px 0 8px; border: 1px solid #e0e5ec; border-radius: 6px; outline: 0; color: #536077; background: #fff; font-size: 9px; }
+.translation-fallback { color: #8a94a5; font-size: 8px; }
 .findings-list { display: flex; flex-direction: column; gap: 11px; padding: 0 22px 22px; }
 .finding-card { position: relative; padding: 16px 17px 0; border: 1px solid #e4e8ef; border-left: 3px solid #9aa5b5; border-radius: 9px; background: #fff; overflow: hidden; }
 .finding-p0 { border-left-color: #c2414b; }
@@ -417,6 +425,8 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
   .summary-card { margin-left: 15px; margin-right: 15px; }
   .findings-list { padding-left: 15px; padding-right: 15px; }
   .findings-header { align-items: flex-start; flex-direction: column; }
+  .findings-controls { width: 100%; align-items: stretch; }
+  .language-tabs { align-self: flex-start; }
   .finding-filters { width: 100%; }
   .finding-filters select { max-width: none; flex: 1; }
   .finding-actions { align-items: flex-start; flex-direction: column; }

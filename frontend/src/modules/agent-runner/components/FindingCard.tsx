@@ -1,25 +1,36 @@
 import { Badge, SeverityBadge, StatusBadge } from "../../../shared/components/Badge";
 import { Icon } from "../../../shared/components/Icon";
 import {
-  findingStatusLabels,
-  severityDescriptions,
-} from "../format";
-import type { Finding } from "../types";
+  findingCopy,
+  findingStatusLabelsByLanguage,
+  localizedFinding,
+  severityDescriptionsByLanguage,
+} from "../i18n";
+import type { Finding, ReviewLanguage } from "../types";
 
 interface FindingCardProps {
   finding: Finding;
+  language: ReviewLanguage;
   busy: boolean;
   onEdit: (finding: Finding) => void;
-  onDecision: (finding: Finding, decision: "approved" | "rejected") => void;
+  onDecision: (
+    finding: Finding,
+    decision: "approved" | "rejected" | "request_changes",
+  ) => void;
+  onPublish: (finding: Finding) => void;
 }
 
 export function FindingCard({
   finding,
+  language,
   busy,
   onEdit,
   onDecision,
+  onPublish,
 }: FindingCardProps) {
   const readOnly = finding.status === "published" || finding.status === "publishing";
+  const copy = findingCopy[language];
+  const { content, fallback } = localizedFinding(finding, language);
 
   return (
     <article className={`finding-card finding-${finding.severity.toLowerCase()}`}>
@@ -27,34 +38,37 @@ export function FindingCard({
         <div className="finding-badges">
           <SeverityBadge severity={finding.severity} />
           <StatusBadge status={finding.status} />
+          {fallback && <Badge tone="neutral" className="translation-fallback">{copy.fallback}</Badge>}
         </div>
         <span className="finding-id" title={finding.id}>
           {finding.id.slice(0, 12)}
         </span>
       </div>
 
-      <h3>{finding.title}</h3>
+      <h3>{content.title}</h3>
       <div className="finding-location">
         <Icon name="git" size={14} />
         <code>{finding.path}:{finding.line}</code>
         <Badge>{finding.side}</Badge>
       </div>
-      <p className="severity-help">{severityDescriptions[finding.severity]}</p>
+      <p className="severity-help">
+        {severityDescriptionsByLanguage[language][finding.severity]}
+      </p>
 
       <div className="finding-section">
-        <span className="finding-label">Problem</span>
-        <p>{finding.body}</p>
+        <span className="finding-label">{copy.problem}</span>
+        <p>{content.body}</p>
       </div>
       <div className="finding-section suggestion">
-        <span className="finding-label">Suggested fix</span>
-        <p>{finding.suggestion}</p>
+        <span className="finding-label">{copy.suggestion}</span>
+        <p>{content.suggestion}</p>
       </div>
 
       {finding.reviewer_note && (
         <div className="reviewer-note">
           <Icon name="message" size={15} />
           <div>
-            <strong>Reviewer note</strong>
+            <strong>{copy.reviewerNote}</strong>
             <p>{finding.reviewer_note}</p>
           </div>
         </div>
@@ -69,7 +83,7 @@ export function FindingCard({
 
       <footer className="finding-actions">
         <span className="finding-status-text">
-          {findingStatusLabels[finding.status]}
+          {findingStatusLabelsByLanguage[language][finding.status]}
         </span>
         <div className="action-group">
           {!readOnly && (
@@ -80,7 +94,7 @@ export function FindingCard({
                 disabled={busy}
               >
                 <Icon name="edit" size={14} />
-                Edit
+                {copy.edit}
               </button>
               {finding.status !== "rejected" && (
                 <button
@@ -89,7 +103,17 @@ export function FindingCard({
                   disabled={busy}
                 >
                   <Icon name="x" size={14} />
-                  Reject
+                  {copy.reject}
+                </button>
+              )}
+              {finding.status !== "changes_requested" && (
+                <button
+                  className="button button-ghost button-small"
+                  onClick={() => onDecision(finding, "request_changes")}
+                  disabled={busy}
+                >
+                  <Icon name="alert" size={14} />
+                  {copy.requestChanges}
                 </button>
               )}
               {finding.status !== "approved" && (
@@ -99,9 +123,17 @@ export function FindingCard({
                   disabled={busy}
                 >
                   <Icon name="check" size={14} />
-                  Approve
+                  {copy.approve}
                 </button>
               )}
+              <button
+                className="button button-primary button-small"
+                onClick={() => onPublish(finding)}
+                disabled={busy}
+              >
+                <Icon name="send" size={14} />
+                {copy.approveAndPublish}
+              </button>
             </>
           )}
           {finding.github_comment_url && (
@@ -111,7 +143,7 @@ export function FindingCard({
               target="_blank"
               rel="noreferrer"
             >
-              View comment
+              {copy.viewComment}
               <Icon name="external" size={13} />
             </a>
           )}

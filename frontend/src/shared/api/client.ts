@@ -80,13 +80,33 @@ export function createAgentRunnerApi(apiKey: string): AgentRunnerApi {
         method: "POST",
         body: JSON.stringify({ decision, reviewer_note: reviewerNote }),
       }),
-    publishJob: (jobId) =>
+    publishFinding: (findingId, language = "en") =>
+      request<PublishResult>(
+        apiKey,
+        `/admin/findings/${encodeURIComponent(findingId)}/publish`,
+        {
+          method: "POST",
+          body: JSON.stringify({ language }),
+        },
+      ),
+    publishJob: (jobId, language = "en") =>
       request<PublishResult>(apiKey, `/admin/jobs/${jobId}/publish`, {
         method: "POST",
+        body: JSON.stringify({ language }),
       }),
-    retryFailed: (jobId) =>
+    retryFailed: (jobId, language = "en") =>
       request<PublishResult>(apiKey, `/admin/jobs/${jobId}/retry-failed`, {
         method: "POST",
+        body: JSON.stringify({ language }),
       }),
+    requestChanges: (jobId, language = "en") =>
+      request<{ id: number; html_url: string; already_requested: boolean }>(
+        apiKey,
+        `/admin/jobs/${jobId}/request-changes`,
+        {
+          method: "POST",
+          body: JSON.stringify({ language }),
+        },
+      ),
   };
 }

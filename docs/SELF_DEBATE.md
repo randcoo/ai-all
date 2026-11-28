@@ -68,6 +68,26 @@
 - 发布按 finding 粒度记录成功、失败和 GitHub comment ID，支持失败重试。
 - Review 本身失败与评论发布失败分离，避免把成功的 Review 误判为失败。
 
+## 第 4 轮：多语言内容与发布时机
+
+**正方：发布时实时翻译**
+
+- 不增加 Review 输出和 SQLite 存储。
+- 人类编辑英文后总能得到最新翻译。
+
+**反方：Review 时生成三语内容**
+
+- 发布是确定性的，不依赖额外模型调用。
+- 翻译与原始 finding 一起保存，UI 和 GitHub 使用同一份内容。
+- Review 已经需要模型理解代码，同时输出翻译的边际成本更低。
+
+**结论**
+
+- Qoder 在 Review 时生成英文、简体中文和韩文标题、正文和建议。
+- UI Tab 与发布语言共享存储的翻译；缺失时显示英文回退，发布非英文则明确失败。
+- 单条 Approve + Publish 减少回到首页批量发布的操作，但仍保留二次确认。
+- Request changes 使用 GitHub Review API，不把 inline comment 当作审核决议。
+
 ## 最终闭环
 
 ```text
@@ -75,9 +95,9 @@ GitHub CLI 轮询（ETag / 304 / Head SHA / 限流退避）
   -> 创建 Review Job
   -> Worker 拉取 PR Head
   -> Qoder 输出结构化 Findings
-  -> 后台展示 PR / 进度 / P 等级 / Findings
-  -> 人类编辑并 Approve / Reject
-  -> 仅发布 Approved Findings
-  -> GitHub Inline Comments
+  -> 后台展示 PR / 进度 / P 等级 / 三语 Findings
+  -> 人类编辑并 Approve / Reject / Request changes
+  -> 单条或批量发布 Approved Findings
+  -> GitHub Inline Comments / Request changes Review
   -> 后台记录 Comment URL / 失败原因 / 重试
 ```

@@ -123,20 +123,67 @@ def post_pull_request_comment(
     return comment_url
 
 
-def build_finding_comment(finding: dict) -> str:
+_SEVERITY_MARKERS = {
+    "P0": "🔴",
+    "P1": "🟠",
+    "P2": "🟡",
+    "P3": "🔵",
+}
+_SUGGESTION_LABELS = {
+    "en": "Suggested fix",
+    "zh": "建议",
+    "ko": "제안",
+}
+_TRUNCATION_NOTICES = {
+    "en": "_Review truncated._",
+    "zh": "_Review 已截断。_",
+    "ko": "_리뷰가 잘렸습니다._",
+}
+
+
+def _localized_finding(finding: dict, language: str) -> dict:
+    if language == "en":
+        return finding
+    localized = (finding.get("translations") or {}).get(language)
+    if not localized:
+        raise ValueError(f"{language} translation is not available for this finding")
+    return localized
+
+
+def build_finding_comment(finding: dict, language: str = "en") -> str:
+    localized = _localized_finding(finding, language)
+    suggestion_label = _SUGGESTION_LABELS.get(language, _SUGGESTION_LABELS["en"])
     content = (
-        f"### [{finding['severity']}] {finding['title']}\n\n"
-        f"**位置**：`{finding['path']}:{finding['line']}`\n"
-        f"**等级**：{finding['severity']}\n\n"
-        f"**问题**\n{finding['body']}\n\n"
-        f"**建议**\n{finding['suggestion']}"
+        f"{_SEVERITY_MARKERS[finding['severity']]} **{finding['severity']}** — "
+        f"{localized['title']}\n\n"
+        f"{localized['body']}\n\n"
+        f"**{suggestion_label}**\n{localized['suggestion']}"
     )
     marker = f"\n\n<!-- nexa-agent-runner:finding:{finding['id']} -->"
-    notice = "\n\n_Review truncated._"
+    notice = f"\n\n{_TRUNCATION_NOTICES.get(language, _TRUNCATION_NOTICES['en'])}"
     available = _MAX_COMMENT_LENGTH - len(marker)
     if len(content) > available:
         content = content[: available - len(notice)] + notice
     return content + marker
+
+
+def build_request_changes_body(job_id: str, findings: list[dict], language: str) -> str:
+    labels = {"en": "Changes requested", "zh": "需要修改", "ko": "변경 요청"}
+    lines = [f"## {labels.get(language, labels['en'])}", ""]
+    for finding in findings:
+        localized = _localized_finding(finding, language)
+        lines.append(
+            f"### {_SEVERITY_MARKERS[finding['severity']]} **{finding['severity']}** — "
+            f"{localized['title']}"
+        )
+        lines.append("")
+        lines.append(finding.get("reviewer_note") or localized["body"])
+        lines.append("")
+    marker = f"<!-- nexa-agent-runner:request-changes:{job_id} -->"
+    body = "\n".join(lines).strip()
+    if len(body) + len(marker) + 2 > _MAX_COMMENT_LENGTH:
+        body = body[: _MAX_COMMENT_LENGTH - len(marker) - 2]
+    return f"{body}\n\n{marker}"
 
 
 def post_pull_request_inline_comment(
@@ -165,4 +212,28 @@ def post_pull_request_inline_comment(
         raise RuntimeError("GitHub API returned invalid JSON") from exc
     if not payload.get("id") or not payload.get("html_url"):
         raise RuntimeError("GitHub API response is missing comment id or html_url")
+    return {"id": payload["id"], "html_url": payload["html_url"]}
+
+
+def post_pull_request_review_request_changes(
+    repository: str,
+    pr_number: int,
+    commit_id: str,
+    body: str,
+) -> dict:
+    _, _, output = github_api(
+        f"repos/{repository}/pulls/{pr_number}/reviews",
+        method="POST",
+        payload={
+            "body": body,
+            "commit_id": commit_id,
+            "event": "REQUEST_CHANGES",
+        },
+    )
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("GitHub API returned invalid JSON") from exc
+    if not payload.get("id") or not payload.get("html_url"):
+        raise RuntimeError("GitHub API response is missing review id or html_url")
     return {"id": payload["id"], "html_url": payload["html_url"]}

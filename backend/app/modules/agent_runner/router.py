@@ -1,7 +1,7 @@
 import json
 import sqlite3
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 
 from app.core.config import GITHUB_WEBHOOK_SECRET, PUBLIC_BASE_URL
@@ -17,10 +17,17 @@ from app.modules.agent_runner.github import verify_webhook_signature
 from app.modules.agent_runner.models import ReviewRequest
 from app.modules.agent_runner.polling import poll_configured_repositories
 from app.modules.agent_runner.publication import (
+    approve_and_publish_finding,
     publish_approved_findings,
+    request_changes,
     retry_and_publish_failed_findings,
 )
-from app.modules.agent_runner.reviews import FindingDecision, FindingUpdate
+from app.modules.agent_runner.reviews import (
+    FindingDecision,
+    FindingUpdate,
+    PublishRequest,
+    RequestChangesRequest,
+)
 from app.modules.agent_runner.tasks import enqueue_review
 
 router = APIRouter(prefix="/api/agent-runner/v1", tags=["agent-runner"])
@@ -186,13 +193,28 @@ def admin_decide_finding(
     return finding
 
 
-@router.post("/admin/jobs/{job_id}/publish")
-def admin_publish_job(
-    job_id: str,
+@router.post("/admin/findings/{finding_id}/publish")
+def admin_publish_finding(
+    finding_id: str,
+    payload: PublishRequest = Body(default_factory=PublishRequest),
     _: None = Depends(require_api_key),
 ) -> dict:
     try:
-        return publish_approved_findings(job_id)
+        return approve_and_publish_finding(finding_id, payload.language)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/admin/jobs/{job_id}/publish")
+def admin_publish_job(
+    job_id: str,
+    payload: PublishRequest = Body(default_factory=PublishRequest),
+    _: None = Depends(require_api_key),
+) -> dict:
+    try:
+        return publish_approved_findings(job_id, payload.language)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -202,10 +224,25 @@ def admin_publish_job(
 @router.post("/admin/jobs/{job_id}/retry-failed")
 def admin_retry_failed_job(
     job_id: str,
+    payload: PublishRequest = Body(default_factory=PublishRequest),
     _: None = Depends(require_api_key),
 ) -> dict:
     try:
-        return retry_and_publish_failed_findings(job_id)
+        return retry_and_publish_failed_findings(job_id, payload.language)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/admin/jobs/{job_id}/request-changes")
+def admin_request_changes(
+    job_id: str,
+    payload: RequestChangesRequest = Body(default_factory=RequestChangesRequest),
+    _: None = Depends(require_api_key),
+) -> dict:
+    try:
+        return request_changes(job_id, payload.language)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

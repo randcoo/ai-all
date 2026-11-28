@@ -198,17 +198,56 @@ def test_admin_publishes_approved_findings(monkeypatch) -> None:
     monkeypatch.setattr(
         router,
         "publish_approved_findings",
-        lambda job_id: {"claimed": 1, "published": 1, "failed": 0},
+        lambda job_id, language: {"claimed": 1, "published": 1, "failed": 0},
     )
 
     with TestClient(main.app) as client:
         response = client.post(
             f"{API_PREFIX}/admin/jobs/job-1/publish",
             headers={"X-API-Key": "test-key"},
+            json={"language": "zh"},
         )
 
     assert response.status_code == 200
     assert response.json()["published"] == 1
+
+
+def test_admin_publishes_single_finding(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+    monkeypatch.setattr(
+        router,
+        "approve_and_publish_finding",
+        lambda finding_id, language: {"claimed": 1, "published": 1, "failed": 0},
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            f"{API_PREFIX}/admin/findings/finding-1/publish",
+            headers={"X-API-Key": "test-key"},
+            json={"language": "ko"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["published"] == 1
+
+
+def test_admin_requests_changes(monkeypatch) -> None:
+    _disable_workers(monkeypatch)
+    monkeypatch.setattr(
+        router,
+        "request_changes",
+        lambda job_id, language: {"id": 10, "html_url": "https://github.com/review/10"},
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            f"{API_PREFIX}/admin/jobs/job-1/request-changes",
+            headers={"X-API-Key": "test-key"},
+            json={"language": "en"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == 10
 
 
 def _webhook_headers(body: bytes, secret: str = "webhook-secret") -> dict[str, str]:

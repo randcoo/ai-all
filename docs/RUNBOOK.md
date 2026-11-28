@@ -191,11 +191,36 @@ curl -X POST http://localhost:8000/api/agent-runner/v1/admin/findings/<finding-i
   -d '{"decision":"approved","reviewer_note":"Confirmed valid."}'
 ```
 
-发布 approved findings：
+发布 approved findings（默认英文，可改为 zh 或 ko）：
 
 ```bash
 curl -X POST http://localhost:8000/api/agent-runner/v1/admin/jobs/<job-id>/publish \
-  -H "X-API-Key: $API_KEY"
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language":"en"}'
+```
+
+批准并发布单条 finding：
+
+```bash
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/findings/<finding-id>/publish \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language":"zh"}'
+```
+
+要求修改并提交 GitHub Request changes Review：
+
+```bash
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/findings/<finding-id>/decision \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"request_changes","reviewer_note":"Please handle the zero divisor."}'
+
+curl -X POST http://localhost:8000/api/agent-runner/v1/admin/jobs/<job-id>/request-changes \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language":"en"}'
 ```
 
 ## 8. 故障排查
@@ -209,5 +234,7 @@ curl -X POST http://localhost:8000/api/agent-runner/v1/admin/jobs/<job-id>/publi
 | Qoder 输出无法解析 | Job error；外层 JSON 的 `result` 是否为文本，内层是否符合 Schema |
 | 发布返回 409 | Job 是否 completed，是否提供 head SHA |
 | Finding 发布失败 | `publish_error`；Token 权限；PR diff 行号是否仍有效 |
+| 中文/韩文发布失败 | 检查 finding 是否有 `translations.zh` / `translations.ko`；编辑英文内容后需要重新生成翻译 |
+| Request changes 返回 409 | 确认至少一条 finding 已标记为 changes requested |
 | 重启后 Job 卡住 | `requeue_running_jobs()` 会将 running 重新入队 |
 | 重启后发布卡住 | publishing 会转为 failed，可在后台重试 |

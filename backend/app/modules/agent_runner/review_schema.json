@@ -21,7 +21,8 @@
           "line",
           "side",
           "body",
-          "suggestion"
+          "suggestion",
+          "translations"
         ],
         "properties": {
           "severity": {
@@ -55,6 +56,33 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 10000
+          },
+          "translations": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["zh", "ko"],
+            "properties": {
+              "zh": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "body", "suggestion"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "body": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                  "suggestion": { "type": "string", "minLength": 1, "maxLength": 10000 }
+                }
+              },
+              "ko": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "body", "suggestion"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "body": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                  "suggestion": { "type": "string", "minLength": 1, "maxLength": 10000 }
+                }
+              }
+            }
           }
         }
       }

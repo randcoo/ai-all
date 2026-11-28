@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     comment_url TEXT,
     summary TEXT,
     raw_output TEXT,
-    review_status TEXT NOT NULL DEFAULT 'pending'
+    review_status TEXT NOT NULL DEFAULT 'pending',
+    request_changes_review_id INTEGER,
+    request_changes_review_url TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_status_created
@@ -43,6 +45,7 @@ CREATE TABLE IF NOT EXISTS findings (
     side TEXT NOT NULL DEFAULT 'RIGHT',
     body TEXT NOT NULL,
     suggestion TEXT NOT NULL,
+    translations_json TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
     reviewer_note TEXT,
     github_comment_id INTEGER,
@@ -111,12 +114,22 @@ def init_db() -> None:
             "summary": "TEXT",
             "raw_output": "TEXT",
             "review_status": "TEXT NOT NULL DEFAULT 'pending'",
+            "request_changes_review_id": "INTEGER",
+            "request_changes_review_url": "TEXT",
         }
         for column, definition in migrations.items():
             if column not in columns:
                 connection.execute(
                     f"ALTER TABLE jobs ADD COLUMN {column} {definition}"
                 )
+        finding_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(findings)")
+        }
+        if "translations_json" not in finding_columns:
+            connection.execute(
+                "ALTER TABLE findings ADD COLUMN translations_json TEXT"
+            )
         poll_columns = {
             row["name"] for row in connection.execute("PRAGMA table_info(poll_state)")
         }
@@ -189,6 +202,8 @@ def update_job(job_id: str, **fields) -> None:
         "summary",
         "raw_output",
         "review_status",
+        "request_changes_review_id",
+        "request_changes_review_url",
     }
     values = {key: value for key, value in fields.items() if key in allowed}
     values["updated_at"] = _now()
@@ -259,6 +274,7 @@ def list_jobs(limit: int = 100) -> list[dict]:
                 COALESCE(SUM(CASE WHEN f.severity = 'P3' THEN 1 ELSE 0 END), 0) AS p3_count,
                 COALESCE(SUM(CASE WHEN f.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
                 COALESCE(SUM(CASE WHEN f.status = 'approved' THEN 1 ELSE 0 END), 0) AS approved_count,
+                COALESCE(SUM(CASE WHEN f.status = 'changes_requested' THEN 1 ELSE 0 END), 0) AS changes_requested_count,
                 COALESCE(SUM(CASE WHEN f.status = 'published' THEN 1 ELSE 0 END), 0) AS published_count,
                 COALESCE(SUM(CASE WHEN f.status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count
             FROM jobs j
@@ -276,6 +292,13 @@ def list_jobs(limit: int = 100) -> list[dict]:
         job["request"] = json.loads(job.pop("request_json"))
         jobs.append(job)
     return jobs
+
+
+def _finding_from_row(row: sqlite3.Row) -> dict:
+    finding = dict(row)
+    translations = finding.pop("translations_json", None)
+    finding["translations"] = json.loads(translations) if translations else None
+    return finding
 
 
 def list_findings(job_id: str) -> list[dict]:
@@ -297,14 +320,27 @@ def list_findings(job_id: str) -> list[dict]:
             """,
             (job_id,),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [_finding_from_row(row) for row in rows]
 
 
 def get_job_detail(job_id: str) -> dict | None:
     job = get_job(job_id)
     if job is None:
         return None
-    job["findings"] = list_findings(job_id)
+    findings = list_findings(job_id)
+    job["findings"] = findings
+    job["finding_count"] = len(findings)
+    job["p0_count"] = sum(finding["severity"] == "P0" for finding in findings)
+    job["p1_count"] = sum(finding["severity"] == "P1" for finding in findings)
+    job["p2_count"] = sum(finding["severity"] == "P2" for finding in findings)
+    job["p3_count"] = sum(finding["severity"] == "P3" for finding in findings)
+    job["pending_count"] = sum(finding["status"] == "pending" for finding in findings)
+    job["approved_count"] = sum(finding["status"] == "approved" for finding in findings)
+    job["changes_requested_count"] = sum(
+        finding["status"] == "changes_requested" for finding in findings
+    )
+    job["published_count"] = sum(finding["status"] == "published" for finding in findings)
+    job["failed_count"] = sum(finding["status"] == "failed" for finding in findings)
     return job
 
 
@@ -314,7 +350,7 @@ def get_finding(finding_id: str) -> dict | None:
             "SELECT * FROM findings WHERE id = ?",
             (finding_id,),
         ).fetchone()
-    return dict(row) if row is not None else None
+    return _finding_from_row(row) if row is not None else None
 
 
 def save_review_result(
@@ -346,8 +382,8 @@ def save_review_result(
                 """
                 INSERT INTO findings (
                     id, job_id, severity, title, path, line, side, body,
-                    suggestion, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                    suggestion, translations_json, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
                 """,
                 (
                     str(uuid.uuid4()),
@@ -359,6 +395,17 @@ def save_review_result(
                     finding.side,
                     finding.body,
                     finding.suggestion,
+                    (
+                        json.dumps(
+                            {
+                                language: localized.model_dump()
+                                for language, localized in finding.translations.items()
+                            },
+                            ensure_ascii=False,
+                        )
+                        if finding.translations
+                        else None
+                    ),
                     now,
                     now,
                 ),
@@ -379,6 +426,8 @@ def update_finding(finding_id: str, **fields) -> dict | None:
     values = {key: value for key, value in fields.items() if key in allowed}
     if not values:
         return get_finding(finding_id)
+    if {"title", "body", "suggestion"}.intersection(values):
+        values["translations_json"] = None
 
     now = _now()
     values["status"] = "pending"
@@ -401,12 +450,17 @@ def update_finding(finding_id: str, **fields) -> dict | None:
         job_id = row["job_id"]
 
     refresh_job_review_status(job_id)
+    update_job(
+        job_id,
+        request_changes_review_id=None,
+        request_changes_review_url=None,
+    )
     return get_finding(finding_id)
 
 
 def set_finding_decision(
     finding_id: str,
-    decision: Literal["approved", "rejected"],
+    decision: Literal["approved", "rejected", "request_changes"],
     reviewer_note: str | None = None,
 ) -> dict | None:
     now = _now()
@@ -420,16 +474,23 @@ def set_finding_decision(
             return None
         if row["status"] in {"publishing", "published"}:
             raise ValueError("published or publishing findings are read-only")
+        status = "changes_requested" if decision == "request_changes" else decision
         connection.execute(
             """
             UPDATE findings
             SET status = ?, reviewer_note = ?, updated_at = ?
             WHERE id = ?
             """,
-            (decision, reviewer_note, now, finding_id),
+            (status, reviewer_note, now, finding_id),
         )
         job_id = row["job_id"]
 
+    if decision == "request_changes":
+        update_job(
+            job_id,
+            request_changes_review_id=None,
+            request_changes_review_url=None,
+        )
     refresh_job_review_status(job_id)
     return get_finding(finding_id)
 
@@ -463,10 +524,33 @@ def claim_findings_for_publish(job_id: str) -> list[dict]:
                 """,
                 (now, row["id"]),
             )
-    findings = [dict(row) for row in rows]
+    findings = [_finding_from_row(row) for row in rows]
     for finding in findings:
         finding["status"] = "publishing"
     return findings
+
+
+def claim_finding_for_publish(finding_id: str) -> dict | None:
+    now = _now()
+    with _connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT * FROM findings WHERE id = ? AND status = 'approved'",
+            (finding_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        connection.execute(
+            """
+            UPDATE findings
+            SET status = 'publishing', updated_at = ?
+            WHERE id = ? AND status = 'approved'
+            """,
+            (now, finding_id),
+        )
+    finding = _finding_from_row(row)
+    finding["status"] = "publishing"
+    return finding
 
 
 def mark_finding_published(
@@ -538,6 +622,8 @@ def refresh_job_review_status(job_id: str) -> None:
         review_status = "published"
     elif counts.get("pending", 0) > 0:
         review_status = "awaiting_review"
+    elif counts.get("changes_requested", 0) > 0:
+        review_status = "changes_requested"
     else:
         review_status = "approved"
 

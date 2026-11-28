@@ -24,7 +24,7 @@ describe("Nexa interactive demo", () => {
     });
     const card = title.closest("article");
     expect(card).not.toBeNull();
-    await user.click(within(card!).getByRole("button", { name: /approve/i }));
+    await user.click(within(card!).getByRole("button", { name: /^Approve$/ }));
 
     expect(await screen.findByText("Finding approved.")).toBeInTheDocument();
     const publish = await screen.findByRole("button", {
@@ -34,8 +34,83 @@ describe("Nexa interactive demo", () => {
 
     expect(await screen.findByText("2 published.")).toBeInTheDocument();
     expect(window.confirm).toHaveBeenCalledWith(
-      "Publish 2 approved findings as inline comments?",
+      "Publish 2 approved findings in English as inline comments?",
     );
+  });
+
+  it("switches finding content between English Chinese and Korean", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      screen.getByRole("button", { name: /explore interactive demo/i }),
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Validate token expiry before refreshing",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "English" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await user.click(screen.getByRole("tab", { name: "简体中文" }));
+    expect(
+      await screen.findByRole("heading", { name: "刷新前验证令牌过期时间" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "한국어" }));
+    expect(
+      await screen.findByRole("heading", { name: "토큰 갱신 전 만료 시간 검증" }),
+    ).toBeInTheDocument();
+  });
+
+  it("approves and publishes a single finding", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App />);
+    await user.click(
+      screen.getByRole("button", { name: /explore interactive demo/i }),
+    );
+
+    const title = await screen.findByRole("heading", {
+      name: "Validate token expiry before refreshing",
+    });
+    const card = title.closest("article");
+    await user.click(
+      within(card!).getByRole("button", { name: "Approve + publish" }),
+    );
+
+    expect(await screen.findByText("1 published.")).toBeInTheDocument();
+    expect(window.confirm).toHaveBeenCalledWith(
+      "Approve and publish this finding in English as an inline comment?",
+    );
+  });
+
+  it("marks a finding for changes and submits a PR review", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App />);
+    await user.click(
+      screen.getByRole("button", { name: /explore interactive demo/i }),
+    );
+
+    const title = await screen.findByRole("heading", {
+      name: "Validate token expiry before refreshing",
+    });
+    const card = title.closest("article");
+    await user.click(
+      within(card!).getByRole("button", { name: /^Request changes$/ }),
+    );
+    expect(await screen.findByText("Changes requested.")).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Request changes on PR (1)",
+      }),
+    );
+    expect(await screen.findByText("Changes requested on PR.")).toBeInTheDocument();
   });
 
   it("opens the new review form from the console", async () => {

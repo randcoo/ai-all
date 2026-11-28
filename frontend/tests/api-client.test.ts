@@ -41,4 +41,24 @@ describe("Agent Runner API client", () => {
       "Invalid API key",
     );
   });
+
+  it("publishes one finding in the selected language", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ claimed: 1, published: 1, failed: 0 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createAgentRunnerApi("secret-key").publishFinding("finding-1", "zh");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent-runner/v1/admin/findings/finding-1/publish",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ language: "zh" }),
+      }),
+    );
+  });
 });

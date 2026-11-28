@@ -1,6 +1,6 @@
 # Nexa Agent Runner — 人工审核闭环 PRD
 
-版本：0.3（Qoder Review / GitHub CLI 轮询）
+版本：0.4（多语言审核与单条发布）
 日期：2026-11-28
 
 ## 1. 背景
@@ -127,10 +127,11 @@ queued -> running -> completed
 
 ```text
 pending -> approved -> publishing -> published
-    |          |                     |
-    |          |                     +-> failed -> approved（重试）
-    |          +-> rejected
-    +-> rejected
+   |          |                     |
+   |          |                     +-> failed -> approved（重试）
+   |          +-> rejected
+   +-> rejected
+   +-> changes_requested
 ```
 
 约束：
@@ -138,6 +139,7 @@ pending -> approved -> publishing -> published
 - 只有 `approved` 可以进入 `publishing`。
 - `published` 不可重复发布或编辑。
 - `rejected` 不发布。
+- `changes_requested` 表示人类要求修改，可汇总为 GitHub `REQUEST_CHANGES` Review。
 - `failed` 保留错误信息，可由人类重试。
 - 编辑 finding 会将其重置为 `pending`，必须重新审核。
 
@@ -156,7 +158,11 @@ Qoder 不提供本服务可依赖的 JSON Schema 强制输出保证，因此采�
       "line": 42,
       "side": "RIGHT",
       "body": "问题及影响",
-      "suggestion": "具体修复建议"
+      "suggestion": "具体修复建议",
+      "translations": {
+        "zh": { "title": "中文标题", "body": "中文问题", "suggestion": "中文建议" },
+        "ko": { "title": "한국어 제목", "body": "한국어 문제", "suggestion": "한국어 제안" }
+      }
     }
   ]
 }
@@ -187,19 +193,17 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 每条发布的评论使用统一模板：
 
 ```markdown
-### [P1] 短标题
+🟠 **P1** — 短标题
 
-**位置**：`src/example.py:42`
-**等级**：P1
-
-**问题**
 问题及影响。
 
-**建议**
+**Suggested fix**
 具体修复建议。
 
 <!-- nexa-agent-runner:finding:<finding-id> -->
 ```
+
+P0-P3 分别使用 🔴、🟠、🟡、🔵 区分。评论不重复展示文件路径、行号和等级说明，因为 inline comment 已经包含位置上下文。
 
 要求：
 
@@ -207,6 +211,8 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - 隐藏 marker 用于识别本服务发布的评论，为后续去重和审计保留基础。
 - 评论内容限制为 60,000 字符；截断时仍保留 marker。
 - MVP 只发布单行 inline comment，使用 `commit_id`、`path`、`line`、`side`。
+- 发布语言可选英文、简体中文、韩文，默认英文；评论标题、正文和建议使用对应翻译。
+- 评论不重复展示 inline 位置信息，P 等级使用不同颜色 emoji。
 
 ## 11. 后台管理 Demo
 
@@ -231,8 +237,10 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - 原始结构化输出。
 - Findings 列表。
 - 每个 finding 的 P 等级、位置、问题、建议。
-- 审核操作：编辑、批准、拒绝。
-- 发布操作：发布已批准、重试失败。
+- Findings 区域提供 English / 简体中文 / 한국어 Tab，默认英文。
+- 每个 finding 显示当前语言的标题、问题、建议和审核状态。
+- 单条审核操作：编辑、批准、批准并发布、拒绝、要求修改。
+- Job 发布操作：按选择语言批量发布、重试失败、提交 GitHub Request changes Review。
 - GitHub Comment URL。
 
 ### 11.3 交互约束
@@ -257,9 +265,11 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 | GET | `/admin/jobs` | Job 列表和统计 |
 | GET | `/admin/jobs/{job_id}` | Job 详情和 findings |
 | PATCH | `/admin/findings/{finding_id}` | 编辑 finding |
-| POST | `/admin/findings/{finding_id}/decision` | 批准或拒绝 |
-| POST | `/admin/jobs/{job_id}/publish` | 发布该 Job 已批准的 findings |
-| POST | `/admin/jobs/{job_id}/retry-failed` | 重试发布失败的 findings |
+| POST | `/admin/findings/{finding_id}/decision` | 批准、拒绝或要求修改 |
+| POST | `/admin/findings/{finding_id}/publish` | 批准并发布单条 finding，body 可指定 language |
+| POST | `/admin/jobs/{job_id}/publish` | 按 language 发布该 Job 已批准的 findings |
+| POST | `/admin/jobs/{job_id}/retry-failed` | 按 language 重试发布失败的 findings |
+| POST | `/admin/jobs/{job_id}/request-changes` | 提交 GitHub `REQUEST_CHANGES` Review |
 
 除可选 Webhook 外，所有 API 使用 `X-API-Key` 鉴权；当前轮询流程不依赖 Webhook。
 
@@ -279,7 +289,8 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - `request_json`：仓库、PR、base branch、head SHA、模式等。
 - `result`、`raw_output`：原始输出。
 - `summary`：Qoder 总结。
-- `review_status`：pending/awaiting_review/approved/published/partial_failed。
+- `review_status`：pending/awaiting_review/approved/changes_requested/published/partial_failed。
+- `request_changes_review_id` / `request_changes_review_url`：GitHub Request changes Review 元数据。
 - `attempts`、时间戳、错误信息。
 
 ### 13.3 轮询状态
@@ -300,8 +311,9 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 | `line` | 行号 |
 | `side` | LEFT / RIGHT |
 | `body` | 问题描述 |
-| `suggestion` | 修复建议 |
-| `status` | pending/approved/rejected/publishing/published/failed |
+| `suggestion` | 英文修复建议 |
+| `translations_json` | 中文和韩文标题、正文、建议 |
+| `status` | pending/approved/rejected/changes_requested/publishing/published/failed |
 | `reviewer_note` | 人类审核备注 |
 | `github_comment_id` | GitHub Comment ID |
 | `github_comment_url` | GitHub Comment URL |
@@ -339,14 +351,14 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 1. Qoder CLI 1.1.100 支持非交互 `--print`、JSON 输出、工具允许列表和自定义配置目录。
 2. GitHub CLI 已登录 `randcoo`，目标仓库具有 admin 权限，REST core 额度为 5000。
 3. Docker 镜像可构建，Qoder CLI 与 GitHub CLI 均可在非 Root 容器内执行。
-4. 后端 91 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、审核发布和重试。
+4. 后端 100 项测试覆盖 Qoder envelope、`gh api`、全量分页、逐页 ETag/304、空尾页剪枝、主/次级限流、路径 Hook、符号链接逃逸、三语内容、单条发布、Request changes 和重试。
 5. 已初始化 `randcoo/ai-factory` 的 `main`，并创建真实 Python PR #1，包含 `1 / 0` 路径。
 6. React Console 提供无外部依赖的交互式 Demo。
 7. 当前环境没有 Kubernetes context，集群部署尚未执行。
 8. 真实 `gh api --include` 已验证 200、ETag 和 304；`gh` 对 304/4xx 返回非零退出码，服务保留 HTTP 响应交由轮询逻辑处理。
 9. 真实 PR #1 已通过轮询入队，第二次轮询返回 unchanged，未产生重复 Job。
-10. Qoder Desktop 登录态不能直接供独立 CLI 使用；两次设备授权均超时，真实 AI Review 仍等待有效 PAT 或重新完成 `qoder login`。
-11. Playwright 使用已下载的 Chromium 验证 Demo 中“批准 finding → 发布 approved findings”的浏览器路径，1 项测试通过。
+10. Qoder 独立登录已验证，真实 PR #1 已生成 P1/P2 findings，并完成人工批准后的 inline 发布。
+11. 现有真实 findings 已补齐简体中文和韩文翻译；Playwright 验证语言 Tab 与单条 Approve + Publish 路径。
 
 ## 17. MVP 验收标准
 
@@ -354,7 +366,11 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - [x] 轮询支持 ETag/304、Head SHA 去重、主/次级限流退避和手动触发。
 - [x] 单元测试覆盖 Qoder envelope 解析、内层 Schema 校验与 findings 持久化。
 - [x] Qoder 只读工具通过可信 Hook 限制在 Review 仓库内，逃逸符号链接会在调用前阻断。
-- [ ] 已认证的真实 Qoder Review 生成 findings（等待独立 Qoder 凭据）。
+- [x] 已认证的真实 Qoder Review 生成 findings。
+- [x] Findings 支持 English / 简体中文 / 한국어 Tab，默认英文。
+- [x] 单条 finding 支持 Approve + Publish，无需回首页批量发布。
+- [x] 发布可选择语言，评论移除冗余位置信息并使用 P 等级颜色 emoji。
+- [x] 支持 finding 级 Request changes 与 GitHub `REQUEST_CHANGES` Review。
 - [x] 后台展示 PR、进度、P 等级和 findings。
 - [x] 人类可以编辑、批准和拒绝 finding。
 - [x] 只有 approved finding 能发布 inline comment。
@@ -363,7 +379,7 @@ P 等级只表示优先级，不代表模型结论一定正确，因此仍需人
 - [x] 重复发布不会产生重复评论。
 - [x] 评论格式统一，截断时保留 marker。
 - [x] 后端测试覆盖解析、持久化、状态流转和发布。
-- [x] 前端测试覆盖 Demo 审核发布、登录和 API 客户端。
+- [x] 前端 9 项测试覆盖语言切换、单条发布、Request changes、登录和 API 客户端。
 - [x] Playwright 浏览器测试覆盖人工批准到发布的 Demo 路径（使用已下载的 Chromium，1 项通过）。
 - [x] Docker Demo 可启动并完成闭环冒烟测试。
 - [x] 本地 Git 提交可追踪进度。
