@@ -134,7 +134,7 @@ class FinalFindingPublicationService:
     def _audit(
         self,
         connection,
-        actor: str,
+        actor: str | None,
         action: str,
         finding_id: str,
         workspace_id,
@@ -143,14 +143,14 @@ class FinalFindingPublicationService:
         connection.execute(insert(domain.audit_events).values(
             id=uuid4(),
             workspace_id=workspace_id,
-            actor_type="user",
+            actor_type="service" if actor is None else "user",
             actor_user_id=actor,
-            auth_method="api_key",
+            auth_method="worker_recovery" if actor is None else "api_key",
             request_id=str(uuid4()),
             action=action,
             target_type="finding",
             target_id=finding_id,
-            metadata={"actor": actor, **(metadata or {})},
+            metadata={"actor": actor, **(metadata or {})} if actor else (metadata or {}),
         ))
 
     def _claim(self, finding_id: str, actor: str, language: PublicationLanguage, *, allow_failed: bool = False) -> dict[str, Any]:
@@ -466,7 +466,7 @@ class FinalFindingPublicationService:
                 results.append({"id": str(finding_id), "status": "failed", "error_code": exc.code})
         return {"retried": len(finding_ids), "results": results}
 
-    def recover_stale(self, actor: str, *, older_than_seconds: int = 900) -> dict[str, Any]:
+    def recover_stale(self, actor: str | None, *, older_than_seconds: int = 900) -> dict[str, Any]:
         try:
             return self._recover_stale(actor, older_than_seconds=older_than_seconds)
         except PublicationError:
@@ -474,7 +474,7 @@ class FinalFindingPublicationService:
         except SQLAlchemyError as exc:
             raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
 
-    def _recover_stale(self, actor: str, *, older_than_seconds: int = 900) -> dict[str, Any]:
+    def _recover_stale(self, actor: str | None, *, older_than_seconds: int = 900) -> dict[str, Any]:
         if older_than_seconds <= 0:
             raise PublicationError(400, "publication.recovery_window_invalid", "Recovery window must be positive")
         now = self._now()

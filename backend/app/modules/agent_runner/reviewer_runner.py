@@ -55,6 +55,7 @@ class ReviewerRunner:
                 logger.exception("Reviewer heartbeat failed")
 
     def run(self) -> dict[str, Any]:
+        self.queue.reap()
         worker = self.queue.register_worker(self.pod_name, self.worker_profile_id, self.image_version)
         worker_id = worker["id"]
         self.work_root.mkdir(parents=True, exist_ok=True)
@@ -65,6 +66,7 @@ class ReviewerRunner:
                     self.queue.heartbeat(worker_id, None)
                     self.wait(self.poll_interval)
                     continue
+                self.queue.reap()
                 task = self.queue.claim(worker_id)
                 if not task:
                     self.queue.reap_workers()
@@ -131,13 +133,13 @@ def main() -> None:
                 },
                 WORK_ROOT,
             )
-            execute = lambda task, worker_id, repository: executor.execute(task["id"], worker_id, repository)
+            execute = lambda task, worker_id, repository: executor.execute(task["id"], worker_id, repository, stop_event=stop)
         else:
             execute = lambda *_: None
         runner = ReviewerRunner(
             queue,
             executor=execute,
-            preparer=lambda task, destination: prepare_task_repository(engine, queue, task, destination),
+            preparer=lambda task, destination: prepare_task_repository(engine, queue, task, destination, stop_event=stop),
             pod_name=os.environ.get("POD_NAME", os.environ.get("HOSTNAME", "reviewer")),
             image_version=os.environ.get("IMAGE_VERSION", "dev"),
             work_root=WORK_ROOT,

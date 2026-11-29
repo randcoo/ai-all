@@ -33,7 +33,7 @@ class PublisherRunner:
     def run(self) -> None:
         while not self.stop_event.is_set():
             try:
-                self.service.recover_stale("publisher", older_than_seconds=900)
+                self.service.recover_stale(None, older_than_seconds=900)
             except Exception:
                 logger.exception("Publication recovery failed")
             self.wait(self.interval)

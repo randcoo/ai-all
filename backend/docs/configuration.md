@@ -46,7 +46,8 @@ flowchart LR
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | 空 | GitHub CLI 与 Git 拉取凭据 |
+| `GITHUB_TOKEN` | 空 | 仅 `github.com` 公共仓库的 Git/CLI 凭据；不发送到 GHES |
+| `NEXA_GITHUB_GIT_ALLOWED_HOSTS` | 空 | GHES Git clone 的 Operator allowlist，逗号分隔；内部 GHES 必须显式加入 |
 | `GITHUB_WEBHOOK_SECRET` | 空 | 可选 Webhook HMAC Secret |
 | `GITHUB_POLL_ENABLED` | `0` | 只有值为 `1` 时启动 Poller |
 | `GITHUB_POLL_REPOSITORIES` | 空 | 逗号分隔的 `owner/repo` |
@@ -146,7 +147,9 @@ export GITHUB_POLL_REPOSITORIES="randcoo/ai-factory"
 - `api-key`、`kek-hex`、`bootstrap-user-id`
 - 可选 `github-token`
 
-Migration Job 只接收 Migrator DSN；API/Reviewer/Publisher 只接收 Runtime DSN。三者的 init container 通过 `python -m app.db.startup` 校验迁移 head，Runtime 对 `public.alembic_version` 只有 SELECT 权限。PostgreSQL 启动路径不初始化 SQLite，也不启动旧进程内 Worker/Poller。
+Migration Job 的 `k8s/migration.yaml` 必须单独 apply 并等待 Complete 后再 apply `k8s/k8s.yaml`；Deployment init container 仍校验迁移 head。Migration Job 只接收 Migrator DSN；API/Reviewer/Publisher 只接收 Runtime DSN。三者的 init container 通过 `python -m app.db.startup` 校验迁移 head，Runtime 对 `public.alembic_version` 只有 SELECT 权限。PostgreSQL 启动路径不初始化 SQLite，也不启动旧进程内 Worker/Poller。
+
+GHES clone 要求 Repository 的 `github_app` Installation 与 Workspace primary active binding、Enterprise 完全匹配，并且 host 出现在 `NEXA_GITHUB_GIT_ALLOWED_HOSTS`。`github.com` 公共仓库可显式使用 `GITHUB_TOKEN`，该 Token 不会发送到 GHES。
 
 Reviewer 默认 `REVIEWER_EXECUTION_ENABLED=0`，用于注册和心跳验收。开启真实执行前需配置 Provider Credential、GHES App/公共仓库 Token 和可信 Codex profile；基础设施健康不代表真实 Provider/GHES 已验收。部署命令见 [运行手册](../../docs/RUNBOOK.md#5-kubernetes)。
 

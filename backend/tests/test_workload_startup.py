@@ -88,10 +88,12 @@ def test_manifest_defines_role_separated_postgresql_workloads() -> None:
     import yaml
 
     path = Path(__file__).resolve().parents[2] / "k8s" / "k8s.yaml"
+    migration_path = path.with_name("migration.yaml")
     documents = [document for document in yaml.safe_load_all(path.read_text()) if document]
+    migration_documents = [document for document in yaml.safe_load_all(migration_path.read_text()) if document]
     workloads = {
         (document["kind"], document["metadata"]["name"]): document
-        for document in documents
+        for document in [*documents, *migration_documents]
         if document["kind"] in {"Deployment", "Job"}
     }
     assert workloads[("Job", "nexa-migration")]["spec"]["backoffLimit"] == 0

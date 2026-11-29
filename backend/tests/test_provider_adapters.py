@@ -2,6 +2,7 @@ import json
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -82,6 +83,29 @@ def test_subprocess_runner_kills_process_group_on_timeout(tmp_path: Path, monkey
             timeout=1,
         )
     assert calls == ['communicate', (4321, execution.signal.SIGKILL), 'communicate']
+
+
+def test_subprocess_runner_cancels_process_group_on_stop(tmp_path: Path, monkeypatch) -> None:
+    calls = []
+
+    class Process:
+        pid = 4322
+        returncode = 0
+
+        def communicate(self, input=None, timeout=None):
+            calls.append('communicate')
+            return '', ''
+
+    monkeypatch.setattr(execution.subprocess, 'Popen', lambda *args, **kwargs: Process())
+    monkeypatch.setattr(execution.os, 'killpg', lambda pid, signal: calls.append((pid, signal)))
+    stop = Event()
+    stop.set()
+    with pytest.raises(TimeoutError):
+        subprocess_runner(
+            ['provider'], cwd=tmp_path, input_text='prompt', env={'PATH': '/usr/bin'},
+            timeout=10, stop_event=stop,
+        )
+    assert calls == [(4322, execution.signal.SIGTERM), 'communicate']
 
 
 def test_codex_adapter_requires_trusted_profile(tmp_path: Path) -> None:

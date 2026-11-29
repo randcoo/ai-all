@@ -14,10 +14,15 @@ class FakeQueue:
         self.heartbeats = []
         self.failures = []
         self.stopped = []
-        self.reaped = 0
+        self.workers_reaped = 0
+        self.tasks_reaped = 0
+
+    def reap(self):
+        self.tasks_reaped += 1
+        return 0
 
     def reap_workers(self, stale_after_seconds=120):
-        self.reaped += 1
+        self.workers_reaped += 1
         return 0
 
     def stop_worker(self, worker_id):
@@ -65,7 +70,8 @@ def test_reviewer_registers_and_heartbeats_without_claiming_when_disabled(tmp_pa
     assert queue.claimed == 0
     assert queue.heartbeats == [(worker["id"], None)]
     assert queue.stopped == [worker["id"]]
-    assert queue.reaped == 1
+    assert queue.workers_reaped == 1
+    assert queue.tasks_reaped == 1
 
 
 def test_reviewer_claims_one_task_and_cleans_workspace(tmp_path: Path) -> None:
@@ -97,6 +103,7 @@ def test_reviewer_claims_one_task_and_cleans_workspace(tmp_path: Path) -> None:
     worker = runner.run()
 
     assert queue.claimed == 1
+    assert queue.tasks_reaped == 2
     assert len(executions) == 1
     assert executions[0][0] == task
     assert executions[0][1] == worker["id"]
@@ -181,4 +188,4 @@ def test_publisher_recovers_stale_attempts_and_stops(tmp_path: Path) -> None:
 
     runner.run()
 
-    assert calls == [("publisher", 900)]
+    assert calls == [(None, 900)]

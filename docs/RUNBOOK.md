@@ -122,8 +122,9 @@ kubectl apply -n nexa -f /tmp/nexa-secret.yaml
 docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:k8s-v1 .
 kind load docker-image --name <cluster-name> nexa:k8s-v1
 
-kubectl apply -n nexa -f k8s/k8s.yaml
+kubectl apply -n nexa -f k8s/migration.yaml
 kubectl wait --for=condition=complete job/nexa-migration -n nexa --timeout=180s
+kubectl apply -n nexa -f k8s/k8s.yaml
 kubectl rollout status deployment/nexa-api -n nexa --timeout=180s
 kubectl rollout status deployment/nexa-reviewer -n nexa --timeout=180s
 kubectl rollout status deployment/nexa-publisher -n nexa --timeout=180s
@@ -134,7 +135,8 @@ Secret 键：
 
 - `runtime-dsn`、`migrator-dsn`、`retention-dsn`：三个独立 PostgreSQL role；
 - `api-key`、`kek-hex`、`bootstrap-user-id`：API 鉴权、Provider Credential KEK 与受信任 User；
-- `github-token`：可选，仅用于 `github.com` 公共仓库；GHES 使用 GitHub App Installation。
+- 可选 `github-token`：仅用于 `github.com` 公共仓库；GHES 使用 GitHub App Installation。
+- 可选 `github-git-allowed-hosts`：GHES Git clone 的 Operator allowlist，逗号分隔。
 
 默认 `REVIEWER_EXECUTION_ENABLED=0`，Reviewer 只注册和空闲心跳，不Claim Task，用于验证基础设施。真实执行前必须创建 active Provider Credential、配置 GHES App 或公共仓库 Token；Codex 还需挂载 Operator 管理的可信 permission profile 并设置 `CODEX_PERMISSION_PROFILE_PATH`。Publisher 只恢复 stale publication Attempt，不会批准或发布未人工批准的 Finding。
 

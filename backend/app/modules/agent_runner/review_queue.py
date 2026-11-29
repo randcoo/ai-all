@@ -401,9 +401,11 @@ class ReviewQueueService:
                     if worker is None:
                         raise ReviewQueueError(409, 'review_worker.not_idle', 'Worker is not idle')
                     connection.execute(update(domain.worker_instances).where(domain.worker_instances.c.id == worker_id).values(
-                        last_heartbeat_at=now, updated_at=now,
+                        status='online', stopped_at=None, last_heartbeat_at=now, updated_at=now,
                     ))
-                    return _jsonable(dict(worker))
+                    current = dict(worker)
+                    current.update(status='online', stopped_at=None, last_heartbeat_at=now, updated_at=now)
+                    return _jsonable(current)
                 task = connection.execute(select(domain.review_tasks).where(
                     domain.review_tasks.c.id == task_id,
                 ).with_for_update()).mappings().first()

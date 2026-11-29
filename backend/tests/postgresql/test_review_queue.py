@@ -152,6 +152,8 @@ def test_concurrent_claims_heartbeat_recovery_and_retry(migrated_database) -> No
     refreshed = service.get_task(task['id'])
     assert refreshed['status'] == 'queued'
     assert refreshed['auto_retry_remaining'] == 2
+    restarted = service.register_worker('pod-a', ids['worker_profile'], 'image-2')
+    assert restarted['id'] == first_worker['id']
 
     reclaimed = service.claim(first_worker['id'])
     assert reclaimed['id'] == task['id']
@@ -172,6 +174,8 @@ def test_worker_can_restart_and_stale_workers_are_reaped(migrated_database) -> N
     restarted = service.register_worker('reviewer-0', None, 'image-2')
     assert restarted['id'] == worker['id']
     assert restarted['status'] == 'online'
+    service.stop_worker(worker['id'])
+    assert service.heartbeat(worker['id'], None)['status'] == 'online'
 
     stale = service.register_worker('reviewer-stale', None, 'image-1')
     with engine.begin() as connection:

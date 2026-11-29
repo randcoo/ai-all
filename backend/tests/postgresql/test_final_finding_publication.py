@@ -207,9 +207,14 @@ def test_stale_publishing_attempt_is_recovered_and_retryable(migrated_database, 
             (id, finding_id, attempt_number, status, language, metadata, started_at, created_at)
             VALUES (:id, :finding_id, 1, 'running', 'en', '{}'::jsonb, :started_at, :started_at)
         '''), {'id': uuid4(), 'finding_id': final_id, 'started_at': stale})
-    assert publisher.recover_stale(ids['user'], older_than_seconds=60)['recovered'] == 1
+    assert publisher.recover_stale(None, older_than_seconds=60)['recovered'] == 1
     assert findings.get(final_id)['status'] == 'failed'
     assert publisher.status(final_id)['attempts'][0]['error'] == 'publication.interrupted'
+    with engine.connect() as connection:
+        audit = connection.execute(text(
+            "SELECT actor_type, actor_user_id FROM platform.audit_events WHERE action = 'final_finding.publication_recovered'"
+        )).one()
+    assert audit[0] == 'service' and audit[1] is None
     publisher.retry_failed(job['id'], ids['user'], 'en')
     assert findings.get(final_id)['status'] == 'published'
     assert publisher.status(final_id)['attempts'][0]['attempt_number'] == 2

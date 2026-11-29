@@ -55,6 +55,7 @@ class ProviderRequest:
     model_id: str
     parameters: dict[str, Any]
     output_schema_path: Path
+    stop_event: threading.Event | None = None
 
 
 Runner = Callable[..., tuple[str, str]]
@@ -65,7 +66,7 @@ class ProviderAdapter(Protocol):
         ...
 
 
-def subprocess_runner(args: list[str], *, cwd: Path, input_text: str, env: dict[str, str], timeout: int) -> tuple[str, str]:
+def subprocess_runner(args: list[str], *, cwd: Path, input_text: str, env: dict[str, str], timeout: int, stop_event: threading.Event | None = None) -> tuple[str, str]:
     process = subprocess.Popen(
         args,
         cwd=cwd,
@@ -76,15 +77,48 @@ def subprocess_runner(args: list[str], *, cwd: Path, input_text: str, env: dict[
         text=True,
         start_new_session=True,
     )
-    try:
-        stdout, stderr = process.communicate(input=input_text, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
+    if stop_event is None:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.communicate()
-        raise TimeoutError(f'Provider timed out after {timeout}s') from exc
+            stdout, stderr = process.communicate(input=input_text, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise TimeoutError(f'Provider timed out after {timeout}s') from exc
+    else:
+        deadline = time.monotonic() + timeout
+        pending_input = input_text
+        while True:
+            if stop_event.is_set():
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.communicate()
+                raise TimeoutError('Provider execution cancelled')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.communicate()
+                raise TimeoutError(f'Provider timed out after {timeout}s')
+            try:
+                stdout, stderr = process.communicate(input=pending_input, timeout=min(1, remaining))
+                pending_input = None
+                break
+            except subprocess.TimeoutExpired:
+                pending_input = None
     if process.returncode != 0:
         raise RuntimeError(f'Provider exited with code {process.returncode}')
     return stdout, stderr
@@ -128,14 +162,16 @@ class QoderAdapter:
             '--model', request.model_id,
             '-',
         ]
+        options = {
+            "cwd": request.repository_path,
+            "input_text": request.prompt,
+            "env": request.env,
+            "timeout": COMMAND_TIMEOUT_SECONDS,
+        }
+        if request.stop_event is not None:
+            options["stop_event"] = request.stop_event
         try:
-            stdout, _ = self.runner(
-                args,
-                cwd=request.repository_path,
-                input_text=request.prompt,
-                env=request.env,
-                timeout=COMMAND_TIMEOUT_SECONDS,
-            )
+            stdout, _ = self.runner(args, **options)
         except (FileNotFoundError, PermissionError) as exc:
             raise ProviderExecutionError(
                 503,
@@ -189,14 +225,16 @@ class CodexAdapter:
         effort = request.parameters.get('reasoning_effort')
         if effort:
             args[3:3] = ['-c', f'model_reasoning_effort="{effort}"']
+        options = {
+            "cwd": request.repository_path,
+            "input_text": request.prompt,
+            "env": request.env,
+            "timeout": COMMAND_TIMEOUT_SECONDS,
+        }
+        if request.stop_event is not None:
+            options["stop_event"] = request.stop_event
         try:
-            self.runner(
-                args,
-                cwd=request.repository_path,
-                input_text=request.prompt,
-                env=request.env,
-                timeout=COMMAND_TIMEOUT_SECONDS,
-            )
+            self.runner(args, **options)
         except (FileNotFoundError, PermissionError) as exc:
             raise ProviderExecutionError(
                 503,
@@ -433,7 +471,7 @@ class ProviderExecutionService:
         return thread
 
     def execute(
-        self, task_id: str, worker_id: str, repository_path: Path
+        self, task_id: str, worker_id: str, repository_path: Path, *, stop_event: threading.Event | None = None
     ) -> dict[str, Any]:
         started = time.monotonic()
         task = self._task(task_id, worker_id)
@@ -498,6 +536,7 @@ class ProviderExecutionService:
                         model_id=task["model_id"],
                         parameters=parameters,
                         output_schema_path=home / "review_schema.json",
+                        stop_event=stop_event,
                     )
                     raw_output = adapter.run(request)
             finally:

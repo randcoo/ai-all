@@ -1,60 +1,3 @@
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: nexa-migration
-  labels:
-    app.kubernetes.io/part-of: nexa
-    app.kubernetes.io/component: migration
-  annotations:
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-weight: "-10"
-    helm.sh/hook-delete-policy: before-hook-creation
-spec:
-  backoffLimit: 0
-  ttlSecondsAfterFinished: 86400
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/part-of: nexa
-        app.kubernetes.io/component: migration
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 60
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: migrate
-          image: nexa:k8s-v1
-          imagePullPolicy: IfNotPresent
-          command: ["alembic"]
-          args: ["upgrade", "head"]
-          env:
-            - name: MIGRATOR_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: nexa-secrets
-                  key: migrator-dsn
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-            seccompProfile:
-              type: RuntimeDefault
-          resources:
-            requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              cpu: "1"
-              memory: 1Gi
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -273,6 +216,12 @@ spec:
                 secretKeyRef:
                   name: nexa-secrets
                   key: github-token
+                  optional: true
+            - name: NEXA_GITHUB_GIT_ALLOWED_HOSTS
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: github-git-allowed-hosts
                   optional: true
             - name: REVIEWER_EXECUTION_ENABLED
               value: "0"

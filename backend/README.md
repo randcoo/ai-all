@@ -232,7 +232,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 `reviewer_runner` 使用 Pod 名注册 Worker；空闲或执行关闭时发送 idle heartbeat，开启后每次最多 Claim 一个 Task，在临时目录准备精确 PR Head，再调用 Provider Execution。SIGTERM 后停止 Claim，当前 Provider 在 900 秒超时和 960 秒 termination grace 内收敛。`publisher_runner` 每 60 秒调用 stale Attempt recovery，不改变人工批准门禁。
 
-`k8s/k8s.yaml` 使用同一镜像运行 Migration Job、API、两个 Reviewer 和 Publisher。init container 校验 Alembic head；所有 Pod 非 root、只读根文件系统、dropped capabilities、RuntimeDefault seccomp、无 ServiceAccount Token。本地 kind 已验证迁移、API health、两个 Worker 注册/心跳与 Publisher Running；真实 Provider/GHES 执行仍需有效凭据。
+`k8s/migration.yaml` 定义 Migration Job；`k8s/k8s.yaml` 使用同一镜像运行 API、两个 Reviewer 和 Publisher。Operator 必须先 apply 并等待 Migration Job Complete。init container 校验 Alembic head；所有 Pod 非 root、只读根文件系统、dropped capabilities、RuntimeDefault seccomp、无 ServiceAccount Token。本地 kind 已验证迁移、API health、两个 Worker 注册/心跳与 Publisher Running；真实 Provider/GHES 执行仍需有效凭据。
 
 ## 文档导航
 

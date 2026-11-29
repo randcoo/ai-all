@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+from threading import Event
 
 import pytest
 
@@ -24,7 +25,7 @@ def test_repository_preparation_uses_isolated_git_environment(monkeypatch: pytes
     monkeypatch.setattr(review_repository, "_repository_access", lambda engine, job: ("ghes.example.invalid", "secret-token"))
     calls = []
 
-    def run(argv, *, env, cwd=None):
+    def run(argv, *, env, cwd=None, stop_event=None):
         calls.append((argv, env, cwd))
         return "a" * 40 if argv[0] == "git" and argv[1] == "rev-parse" else ""
 
@@ -54,6 +55,25 @@ def test_repository_preparation_rejects_head_mismatch(monkeypatch: pytest.Monkey
         review_repository.prepare_task_repository(object(), FakeQueue(), {"job_id": "job-id"}, tmp_path / "repo")
 
     assert error.value.code == "execution.repository_head_mismatch"
+
+
+def test_git_cancellation_terminates_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    killed = []
+
+    class FakeProcess:
+        pid = 124
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+    monkeypatch.setattr(review_repository.subprocess, "Popen", lambda *args, **kwargs: FakeProcess())
+    monkeypatch.setattr(review_repository.os, "killpg", lambda pid, signal: killed.append((pid, signal)))
+    stop = Event()
+    stop.set()
+    with pytest.raises(ReviewQueueError) as error:
+        review_repository._run(["git", "clone"], env={}, stop_event=stop)
+    assert error.value.code == "execution.repository_prepare_failed"
+    assert killed == [(124, review_repository.signal.SIGTERM)]
 
 
 def test_git_timeout_kills_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
