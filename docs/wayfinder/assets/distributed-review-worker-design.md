@@ -225,6 +225,7 @@ All controls emit Audit Events. Pool controls are Owner/Admin only; Task retry i
 - Each Task uses a fresh temporary repository workspace.
 - Provider Credentials are resolved from the Task snapshot and never logged.
 - Qoder/Codex retain read-only tool restrictions.
+- Prompt/Skill manifests are checksum-verified and snapshotted before queueing; Provider adaptations are closed declarative settings.
 - Skill Bundles are verified and extracted inside the Task workspace.
 - Reviewer Pods need no nested container runtime or privileged mode.
 - PostgreSQL leases prevent concurrent execution of the same Task under normal operation.
@@ -232,8 +233,4 @@ All controls emit Audit Events. Pool controls are Owner/Admin only; Task retry i
 
 ## 13. Deliberate deferrals
 
-- Exact Review Task/aggregation table DDL and status transitions.
-- Exact Synthesis input/output Schema and conflict resolution rules.
-- Exact strong-model Provider selection and retry policy.
-- UI for comparing raw Task Findings with Final Findings.
 - HPA, Scale to Zero, and dynamic replica management.

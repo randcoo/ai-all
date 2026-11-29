@@ -1,7 +1,7 @@
 ---
 title: "Nexa PostgreSQL and Agent Runner Settings Map"
 label: wayfinder:map
-status: open
+status: closed
 ---
 
 ## Destination
@@ -38,10 +38,11 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Research per-user Provider credential encryption](tickets/research-provider-credential-encryption.md): AES-256-GCM envelope encryption with per-credential DEKs, external KEKs, AAD binding, versioned metadata, and separate rotation paths is the recommended baseline.
 - [Choose Provider credential lifecycle and isolation](tickets/choose-provider-credential-lifecycle.md): Per-user versioned credentials use local-KEK/AES-GCM envelopes, isolated temporary Provider Homes, atomic activation, explicit rotation/revocation, and exact Review Task snapshots.
 - [Choose strong-model synthesis and validation contract](tickets/choose-strong-model-synthesis-contract.md): Versioned input/output JSON contracts, fingerprint-cluster conflict decisions, evidence-backed new findings, deterministic validation, one repair retry, three transient Provider retries, Manual Synthesis fallback, and mandatory human approval are fixed.
+- [Prototype Prompt Template and Skill Bundle manifests](tickets/prototype-prompt-and-skill-manifests.md): Canonical JSON v1 manifests, typed variables, read-only tool and Workspace MCP allowlists, closed Provider adaptations, immutable published versions, JCS SHA-256 checksums, structured validation, and Review Task execution snapshots are fixed.
 
 ## Not yet specified
 
-No additional unspecified areas. Remaining work is represented by open tickets; new fog will be added only when research reveals decisions that are not yet ticket-ready.
+No unspecified areas. All 19 child tickets are closed; remaining work is implementation handoff through OpenSpec.
 
 ## Out of scope
 

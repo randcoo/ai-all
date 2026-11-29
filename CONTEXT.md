@@ -152,9 +152,25 @@ _Avoid_: GitHub account, token, gh login
 A versioned set of review instructions, tool or MCP configuration, and provider adaptations assigned to a Workspace default or Review Job snapshot.
 _Avoid_: Plugin, prompt, worker profile
 
+**Skill Bundle Manifest**:
+The provider-neutral, versioned definition of a Skill Bundle's skills, tool/MCP policy, Provider adaptations, and compatibility.
+_Avoid_: Plugin config, tool list
+
 **Prompt Template**:
 A named, versioned set of review instructions and variables that can be published as a Workspace default or snapshotted by a Review Job.
 _Avoid_: Prompt, system message, instruction set
+
+**Prompt Template Manifest**:
+The provider-neutral, versioned definition of a Prompt Template's variables and instructions.
+_Avoid_: Prompt file, template config
+
+**Provider Adaptation**:
+A closed set of Provider-specific declarative settings derived from a Skill Bundle Manifest.
+_Avoid_: CLI flags, provider config
+
+**Manifest Snapshot**:
+An immutable copy of published Prompt and/or Skill manifests, resolved variables, and the selected Provider adaptation attached to a Review Task.
+_Avoid_: Config copy, template instance
 
 **Worker Profile**:
 Persisted Workspace configuration for a bounded Worker pool, including capacity, defaults, and enabled state; it is not a running thread instance.

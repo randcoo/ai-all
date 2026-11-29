@@ -320,8 +320,4 @@ Audit payloads contain resource IDs, old/new non-secret values, actor, Workspace
 ## 16. Deliberate deferrals
 
 - Exact Registry key catalog beyond the initial list.
-- Credential crypto envelope and rotation workflow.
-- GitHub App installation state machine.
-- Prompt/Skill manifest details.
-- Exact gh CLI Tool Installation DDL and API state machine.
 - Full user authentication and role-management UI.

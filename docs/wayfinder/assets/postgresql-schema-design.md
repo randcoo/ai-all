@@ -523,14 +523,22 @@ Unique: `(workspace_id, key)` excluding deleted rows.
 | `template_id` | `uuid` FK → `prompt_templates.id` | |
 | `version` | `integer` | Positive |
 | `status` | `agent_runner.version_status` | |
-| `content` | `text` | Prompt body |
-| `variables_schema` | `jsonb` | Declared variables and validation |
+| `manifest` | `jsonb` | Canonical Prompt Template Manifest v1 |
+| `checksum` | `text` | Canonical JCS SHA-256; `sha256:` prefix |
 | `created_by` | `uuid` FK → `users.id` | |
 | `created_at`, `published_at`, `archived_at` | `timestamptz` | |
 
 Unique: `(template_id, version)`. Partial unique index: one published version per template.
 
-Published/archived versions are immutable.
+Checks:
+
+- `manifest ->> 'kind' = 'PromptTemplate'`;
+- `manifest ->> 'schema_version' = '1'`;
+- `manifest ->> 'version' = version::text`;
+- `manifest ->> 'status' = status::text`;
+- `checksum` matches `^sha256:[0-9a-f]{64}$`.
+
+Published/archived versions are immutable. The Manifest is the only source for prompt content and variable declarations.
 
 ### `agent_runner.skill_bundles`
 
@@ -556,12 +564,22 @@ Unique: `(workspace_id, key)` excluding deleted rows.
 | `version` | `integer` | Positive |
 | `status` | `agent_runner.version_status` | |
 | `source_ref` | `text` | Commit SHA or local checksum |
-| `manifest` | `jsonb` | Instructions, tools, MCP, Provider adaptations |
-| `checksum` | `text` | Content integrity |
+| `manifest` | `jsonb` | Canonical Skill Bundle Manifest v1 |
+| `checksum` | `text` | Canonical JCS SHA-256; `sha256:` prefix |
 | `created_by` | `uuid` FK → `users.id` | |
 | `created_at`, `published_at`, `archived_at` | `timestamptz` | |
 
 Unique: `(bundle_id, version)`. Partial unique index: one published version per bundle.
+
+Checks:
+
+- `manifest ->> 'kind' = 'SkillBundle'`;
+- `manifest ->> 'schema_version' = '1'`;
+- `manifest ->> 'version' = version::text`;
+- `manifest ->> 'status' = status::text`;
+- `checksum` matches `^sha256:[0-9a-f]{64}$`.
+
+Published/archived versions are immutable.
 
 ### `agent_runner.worker_profiles`
 
@@ -676,7 +694,10 @@ Legacy SQLite `comment_status`, `comment_error`, and `comment_url` fields are no
 | `credential_owner_user_id` | `uuid` FK → `users.id` | Snapshot owner |
 | `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Nullable for custom-only run |
 | `skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |
-| `config_snapshot` | `jsonb` | Immutable Provider/tool/policy config |
+| `prompt_snapshot` | `jsonb` | Immutable manifest, resolved variables, rendered hash, and checksum |
+| `skill_snapshot` | `jsonb` | Immutable manifest, selected Provider adaptation, and checksum |
+| `prompt_checksum`, `skill_checksum` | `text` | Verified published-content hashes |
+| `config_snapshot` | `jsonb` | Immutable Provider/tool/policy runtime config |
 | `status` | `agent_runner.review_task_status` | |
 | `attempt_count` | `integer` | Default 0 |
 | `auto_retry_remaining` | `smallint` | Default 3; human retry resets to 3 |
@@ -690,6 +711,13 @@ Legacy SQLite `comment_status`, `comment_error`, and `comment_url` fields are no
 | `created_at`, `updated_at` | `timestamptz` | |
 
 Unique: `(job_id, role, model_profile_id)`.
+
+Checks:
+
+- A non-null `prompt_version_id` requires non-null `prompt_snapshot` and `prompt_checksum`; a null version requires null snapshot/checksum.
+- A non-null `skill_version_id` requires non-null `skill_snapshot` and `skill_checksum`; a null version requires null snapshot/checksum.
+- Snapshot checksums match `^sha256:[0-9a-f]{64}$`.
+- Snapshot manifests and selected Provider adaptation are immutable after Task creation.
 
 Indexes:
 
@@ -926,12 +954,9 @@ Normal application startup must run Alembic migrations explicitly or through a d
 
 ## 10. Deliberate deferrals
 
-The schema is complete enough to implement, while these details belong to dependent tickets:
+The relational schema is implementation-ready. Remaining delivery details are:
 
-- Exact Synthesis input/output contract and conflict-resolution policy.
 - Exact Settings key catalog and validation messages.
-- Exact AEAD ciphertext envelope and key rotation workflow.
-- Exact Prompt/Skill manifest fields and interpolation rules.
-- Exact GitHub App installation state machine and webhook routing.
+- Physical Alembic DDL and seed scripts.
 
-These deferrals do not change table ownership, primary relationships, or PostgreSQL type choices.
+Synthesis, credential encryption, Prompt/Skill manifests, and GitHub routing behavior are defined in their linked design assets and are not schema deferrals.

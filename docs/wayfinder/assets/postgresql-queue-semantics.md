@@ -240,10 +240,12 @@ The PostgreSQL schema is updated with:
 
 No lease, heartbeat, cancellation, priority, or distributed coordination columns are added.
 
-## 14. Deliberate deferrals
+## 14. Supersession and deliberate deferrals
 
-- Worker runtime resize controls and graceful drain behavior.
+Worker resize/drain behavior and multi-Pod leases are defined in the [distributed Reviewer design](distributed-review-worker-design.md) and supersede the single-Pod no-lease details in this asset. Queue retry and publication rules remain valid.
+
+Remaining deferrals:
+
 - Works Bot notification delivery and action UI.
-- Multi-Pod scheduling and distributed leases.
 - Job cancellation and priority.
 - Automatic publication retry.

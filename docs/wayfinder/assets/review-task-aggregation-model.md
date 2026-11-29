@@ -89,7 +89,7 @@ Key fields:
 - `id`, `job_id`, `plan_item_id` snapshot reference;
 - `role`, `required`, `order`;
 - Worker Profile, Model Profile, Provider, Credential owner/reference;
-- Prompt/Skill version references and immutable `config_snapshot`;
+- Prompt/Skill version references, immutable `prompt_snapshot`/`skill_snapshot`, verified checksums, and runtime `config_snapshot`;
 - `status`: `queued/running/completed/failed`;
 - `attempt_count`, `auto_retry_remaining`, `next_attempt_at`;
 - `last_error_class`, `last_error`;
@@ -98,6 +98,8 @@ Key fields:
 - queued/started/finished timestamps.
 
 Task configuration is immutable after creation. Human Retry reuses the same snapshot and resets `auto_retry_remaining` to 3.
+
+Prompt and Skill execution snapshots follow the [Manifest contract](prompt-skill-manifest-design.md): published checksums are verified, variables are resolved, and the selected Provider adaptation is copied into the Task before queueing.
 
 ### Scheduling
 
