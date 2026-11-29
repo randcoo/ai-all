@@ -564,6 +564,8 @@ skill_bundle_versions = Table(
     Column("version", Integer, nullable=False),
     Column("status", version_status, nullable=False),
     Column("source_ref", Text, nullable=False),
+    Column("source_type", skill_source_type, nullable=False, server_default="local"),
+    Column("source_uri", Text, nullable=False, server_default=""),
     Column("manifest", JSONB, nullable=False),
     Column("checksum", Text, nullable=False),
     Column("created_by", Uuid, ForeignKey("platform.users.id")),

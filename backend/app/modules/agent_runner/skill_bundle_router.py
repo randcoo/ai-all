@@ -1,7 +1,7 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Response
 from fastapi.responses import JSONResponse
@@ -20,11 +20,15 @@ class SkillBundleCreate(BaseModel):
     name: str
     description: str
     source_uri: str
+    source_type: Literal["local", "git"] = "local"
+    source_ref: str | None = None
     manifest: dict[str, Any]
 
 
 class SkillVersionWrite(BaseModel):
     source_uri: str
+    source_type: Literal["local", "git"] = "local"
+    source_ref: str | None = None
     manifest: dict[str, Any]
 
 
@@ -60,7 +64,7 @@ def create_bundle(
     _: None = Depends(require_api_key),
     service: SkillBundleService = Depends(get_skill_bundle_service),
 ):
-    return _etag_response(service.create(workspace_id, payload.key, payload.name, payload.description, payload.source_uri, payload.manifest, request_id))
+    return _etag_response(service.create(workspace_id, payload.key, payload.name, payload.description, payload.source_uri, payload.manifest, request_id, source_type=payload.source_type, source_ref=payload.source_ref))
 
 
 @router.get("")
@@ -115,7 +119,7 @@ def create_version(
     _: None = Depends(require_api_key),
     service: SkillBundleService = Depends(get_skill_bundle_service),
 ):
-    return _etag_response(service.create_draft(bundle_id, workspace_id, payload.source_uri, payload.manifest, if_match, request_id))
+    return _etag_response(service.create_draft(bundle_id, workspace_id, payload.source_uri, payload.manifest, if_match, request_id, source_type=payload.source_type, source_ref=payload.source_ref))
 
 
 @router.get("/versions/{version_id}")

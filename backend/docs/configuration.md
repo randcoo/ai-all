@@ -155,6 +155,7 @@ Kubernetes 目标拓扑将 API、Migration Job、固定 Reviewer Pod 与 Publish
 - Provider Credential API 还需要 `BOOTSTRAP_USER_ID` 和可用 KEK；缺失时返回 503；
 - `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
 - `RETENTION_DATABASE_URL` 只用于 Audit purge，不注入普通 Reviewer；
+- `NEXA_SKILL_BUNDLE_ROOT` 可写且不在被 Review 的仓库内；Git source 默认只允许公网 HTTPS/SSH，私有 GHES host 必须显式加入 `NEXA_SKILL_GIT_ALLOWED_HOSTS`；
 - PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
 - `WORK_ROOT` 可写且不在仓库内；
 - Worker 数量不超过 2；

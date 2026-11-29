@@ -73,5 +73,74 @@ def test_create_publish_snapshot_source_change_and_archive(migrated_database, tm
 
     current = service.get(bundle["id"], workspace_id)
     service.delete(bundle["id"], workspace_id, current["etag"])
-    assert service.list(workspace_id) == []
+class FakeGitInstaller:
+    def __init__(self, root: Path, content: str = "# Review\nRead only.\n") -> None:
+        self.root = root
+        self.content = content
+        self.calls = []
+
+    def install(self, uri: str, source_ref: str, *, validator=None) -> Path:
+        self.calls.append((uri, source_ref))
+        target = self.root / f"git-{uuid4().hex}"
+        target.mkdir(parents=True)
+        (target / "SKILL.md").write_text(self.content)
+        if validator:
+            validator(target)
+        return target
+
+
+def test_git_source_create_publish_snapshot_and_failure_cleanup(migrated_database, tmp_path: Path) -> None:
+    engine = create_engine(migrated_database)
+    workspace_id = _workspace(engine)
+    root = tmp_path / "git-bundles"
+    installer = FakeGitInstaller(root)
+    service = SkillBundleService(engine, root, git_installer=installer)
+    uri = "https://github.com/example/skills.git"
+    commit = "a" * 40
+
+    bundle = service.create(
+        workspace_id, "read-only-review", "Review", "Read-only review", uri, _manifest(),
+        source_type="git", source_ref=commit,
+    )
+    assert bundle["source_type"] == "git"
+    assert bundle["source_uri"].startswith(str(root))
+    draft = service.list_versions(bundle["id"], workspace_id)[0]
+    assert draft["source_ref"].startswith(f"git:{commit}:sha256:")
+    published = service.publish(draft["id"], workspace_id, draft["etag"])
+    snapshot = service.snapshot(published["id"], workspace_id, "codex")
+    assert snapshot["source_ref"] == draft["source_ref"]
+    assert installer.calls == [(uri, commit)]
+
+    installer.content = "# Review\nSecond immutable commit.\n"
+    current = service.get(bundle["id"], workspace_id)
+    second_commit = "b" * 40
+    second = service.create_draft(
+        bundle["id"], workspace_id, uri, _manifest(2), current["etag"],
+        source_type="git", source_ref=second_commit,
+    )
+    assert second["source_ref"].startswith(f"git:{second_commit}:sha256:")
+    first_snapshot = service.snapshot(published["id"], workspace_id, "codex")
+    assert first_snapshot["source_ref"] == draft["source_ref"]
+    assert first_snapshot["source_uri"] != second["source_uri"]
+    second_published = service.publish(second["id"], workspace_id, second["etag"])
+    assert second_published["status"] == "published"
+
+    with pytest.raises(SkillBundleError) as missing:
+        service.create(
+            str(uuid4()), "read-only-review", "Review", "Read-only review", uri, _manifest(),
+            source_type="git", source_ref=commit,
+        )
+    assert missing.value.code == "skill_bundle.workspace_not_found"
+    assert len(list(root.glob("git-*"))) == 2
+
+    invalid = _manifest()
+    invalid["tools"]["allow"] = [{}]
+    with pytest.raises(SkillBundleError) as invalid_manifest:
+        service.create(
+            workspace_id, "read-only-review", "Review", "Read-only review", uri, invalid,
+            source_type="git", source_ref=commit,
+        )
+    assert invalid_manifest.value.code == "skill_bundle.tool_policy"
+    assert len(installer.calls) == 3
+    assert len(list(root.glob("git-*"))) == 2
     engine.dispose()

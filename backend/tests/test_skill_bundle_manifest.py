@@ -73,6 +73,22 @@ def test_local_source_confinement_entries_and_checksum(tmp_path: Path) -> None:
     assert missing.value.code == "skill_bundle.entry_missing"
 
 
+def test_git_metadata_is_excluded_from_source_checksum(tmp_path: Path) -> None:
+    root = tmp_path / "bundles"
+    source = root / "review"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("# Review\n")
+    git_dir = source / ".git"
+    git_dir.mkdir()
+    (git_dir / "config").write_text("first clone\n")
+
+    first = verify_local_source(root, source, manifest(), exclude_git_metadata=True)
+    (git_dir / "config").write_text("second clone\n")
+    second = verify_local_source(root, source, manifest(), exclude_git_metadata=True)
+
+    assert first["source_checksum"] == second["source_checksum"]
+
+
 def test_symlink_is_rejected(tmp_path: Path) -> None:
     root = tmp_path / "bundles"
     source = root / "review"

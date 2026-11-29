@@ -1,0 +1,41 @@
+{
+  "kind": "SkillBundle",
+  "schema_version": 1,
+  "key": "remote-read-only-review",
+  "version": 1,
+  "status": "draft",
+  "skills": [
+    {
+      "name": "remote-read-only-review",
+      "entry": "backend/tests/fixtures/git-skill-source/SKILL.md",
+      "invocation": "automatic"
+    }
+  ],
+  "tools": {
+    "mode": "allowlist",
+    "allow": ["Read", "Grep", "Glob"]
+  },
+  "mcp_servers": {
+    "mode": "allowlist",
+    "allow": []
+  },
+  "provider_adaptations": {
+    "qoder": {
+      "tool_policy": "read_grep_glob_allowlist",
+      "structured_output": "embedded_schema",
+      "session_mode": "no_persistence"
+    },
+    "codex": {
+      "permission_profile": "nexa-review",
+      "sandbox": "read-only",
+      "approval_policy": "never",
+      "structured_output": "output_schema",
+      "session_mode": "ephemeral"
+    }
+  },
+  "compatibility": {
+    "providers": ["qoder", "codex"],
+    "required_capabilities": ["structured_output", "repository_read"],
+    "forbidden_capabilities": ["write", "command_network"]
+  }
+}

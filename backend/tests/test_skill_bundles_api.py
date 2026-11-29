@@ -11,7 +11,8 @@ PREFIX = "/api/agent-runner/v1/workspaces/workspace-1/skill-bundles"
 
 
 class FakeService:
-    def create(self, workspace_id, key, name, description, source_uri, manifest, request_id=None):
+    def create(self, workspace_id, key, name, description, source_uri, manifest, request_id=None, *, source_type="local", source_ref=None):
+        self.last_create = {"source_type": source_type, "source_ref": source_ref, "source_uri": source_uri}
         return {"id": "bundle-1", "key": key, "etag": '"bundle-etag"'}
 
     def list(self, workspace_id):
@@ -23,7 +24,7 @@ class FakeService:
     def list_versions(self, bundle_id, workspace_id):
         return [{"id": "version-1", "status": "draft", "etag": '"version-etag"'}]
 
-    def create_draft(self, bundle_id, workspace_id, source_uri, manifest, if_match, request_id=None):
+    def create_draft(self, bundle_id, workspace_id, source_uri, manifest, if_match, request_id=None, *, source_type="local", source_ref=None):
         return {"id": "version-2", "status": "draft", "etag": '"version-etag-2"'}
 
     def update_draft(self, version_id, workspace_id, manifest, if_match, request_id=None):
@@ -81,6 +82,28 @@ def test_create_requires_auth_and_returns_etag(monkeypatch) -> None:
     assert unauthorized.status_code == 401
     assert created.status_code == 200
     assert created.headers["etag"] == '"bundle-etag"'
+
+
+def test_create_forwards_git_source_contract(monkeypatch) -> None:
+    service = FakeService()
+    with _client(monkeypatch) as client:
+        main.app.dependency_overrides[skill_router.get_skill_bundle_service] = lambda: service
+        response = client.post(
+            PREFIX,
+            json={
+                "key": "read-only-review", "name": "Review", "description": "Review",
+                "source_uri": "https://github.com/example/skills.git",
+                "source_type": "git", "source_ref": "a" * 40,
+                "manifest": _manifest(),
+            },
+            headers={"X-API-Key": "test-key"},
+        )
+    assert response.status_code == 200
+    assert service.last_create == {
+        "source_type": "git",
+        "source_ref": "a" * 40,
+        "source_uri": "https://github.com/example/skills.git",
+    }
 
 
 def test_publish_missing_if_match_returns_problem(monkeypatch) -> None:

@@ -431,11 +431,11 @@ Manifest 示例：
 
 ## 15. Skill Bundles API
 
-Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。当前版本支持 `NEXA_SKILL_BUNDLE_ROOT` 下的本地受验证源；Git URL 安装不在本 change 范围。
+Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。支持 `NEXA_SKILL_BUNDLE_ROOT` 下的本地源，以及无凭据 HTTPS/SSH Git 源的不可变 commit 安装。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/` | 验证本地源并创建 Bundle + draft v1 |
+| `POST` | `/` | 验证 local/Git 源并创建 Bundle + draft v1 |
 | `GET` | `/` | 列出 Bundles |
 | `GET` | `/{bundle_id}` | 读取 metadata 与 ETag |
 | `DELETE` | `/{bundle_id}` | 软删除 |
@@ -446,9 +446,30 @@ Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。当�
 | `POST` | `/versions/{version_id}/archive` | 归档 published 版本 |
 | `POST` | `/versions/{version_id}/snapshot` | 生成含 Provider adaptation 的 Task snapshot |
 
+Git 创建请求示例：
+
+```json
+{
+  "key": "read-only-review",
+  "name": "Review",
+  "description": "Read-only review skills",
+  "source_uri": "https://github.com/example/skills.git",
+  "source_type": "git",
+  "source_ref": "<40-character-lowercase-commit-sha>",
+  "manifest": { "kind": "SkillBundle", "schema_version": 1 }
+}
+```
+
+完整 manifest 仍必须通过封闭 v1 schema；示例仅展示 source 字段。`source_type` 缺省为 `local`，已有本地调用保持兼容。
+
 安全约束：
 
 - 源路径必须解析在配置 root 内，禁止符号链接、路径逃逸和非普通文件；
+- Git 源只接受无 userinfo/query/fragment/percent-encoding 的 HTTPS/SSH URI 和 40 位小写 commit；拒绝 file/ext/http、分支名与 option-like ref；
+- Git 目标必须解析到公网地址，除非 Operator 在 `NEXA_SKILL_GIT_ALLOWED_HOSTS` 显式允许；HTTP redirect 关闭；
+- Git 使用固定 argv、无 shell、60 秒进程组超时、禁用 hooks/credential helper/SSH agent/交互式 SSH，并在 detached checkout 后精确验证 Head；
+- Git tree 通过同一 path/symlink/entry/checksum 校验后才原子激活；`.git` 不参与 source checksum 且不能作为 skill entry；
+- 每个 version 持久化自己的 source type/path 与 commit/tree reference，旧 published version 的 publish/snapshot 不受后续 draft 源变化影响；
 - 每个声明的 `SKILL.md` entry 必须存在；
 - 工具仅允许 `Read`、`Grep`、`Glob`；
 - MCP 仅允许 `trust=workspace` 的 server ID；
