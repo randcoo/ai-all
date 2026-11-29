@@ -327,3 +327,41 @@ Settings 错误使用 `application/problem+json`：
 ```
 
 缺少 `If-Match` 返回 428；未知 key 返回 404；类型/Secret 校验失败返回 400；角色不允许返回 403。当前单 API Key 作为 Bootstrap Owner，未来角色边界已在模块接口中保留。
+
+## 12. Provider Credentials API
+
+Base URL：`/api/integrations/v1/provider-credentials`。User 身份来自受信任 `BOOTSTRAP_USER_ID`，不接受客户端传入 User ID。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/` | 创建并激活首个版本 |
+| `POST` | `/rotate` | 校验并原子轮换新版本 |
+| `GET` | `/` | 列出当前 User 的 credential metadata |
+| `GET` | `/{credential_id}` | 读取 metadata |
+| `POST` | `/{credential_id}/revoke` | 撤销未来使用 |
+
+创建示例：
+
+```http
+POST /api/integrations/v1/provider-credentials
+X-API-Key: dev-key
+Content-Type: application/json
+
+{"provider":"qoder","secret":"<provider-secret>"}
+```
+
+响应只包含 metadata：
+
+```json
+{
+  "id": "credential-uuid",
+  "user_id": "user-uuid",
+  "provider": "qoder",
+  "version": 1,
+  "status": "active",
+  "masked_hint": "qod...abcd",
+  "key_version": "1"
+}
+```
+
+Secret、ciphertext、nonce、wrapped DEK、DEK ID 和 KEK material 永不出现在响应或 Audit。创建/轮换默认需要真实 Provider validator；未配置时返回 `503 credential.validation_unavailable`，不会激活未校验 Secret。

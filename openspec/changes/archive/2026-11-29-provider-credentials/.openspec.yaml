@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Store and resolve Provider Secrets without plaintext exposure, silent
+  credential fallback, or cross-user access.

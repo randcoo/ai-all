@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**136**，其中包含 14 个 PostgreSQL baseline 测试、11 个 Settings Registry 单测、5 个 Settings HTTP 契约测试和 1 个 PostgreSQL Settings API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**152**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential 加密/生命周期/隔离/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -70,6 +70,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | PostgreSQL baseline | `tests/postgresql/test_baseline.py` | 空库升级、schema/seed、约束、不可变性、权限、advisory lock、drift、roll-forward |
 | Settings Registry | `test_settings_registry.py` | 定义目录、类型校验、Secret 拒绝、RFC 9457 错误 |
 | Settings persistence/API | `tests/postgresql/test_settings_service.py`、`test_settings_api_integration.py`、`test_settings_api.py` | precedence、ETag、角色、Flag、审计回滚、快照、HTTP 契约 |
+| Provider Credentials | `test_provider_credential_crypto.py`、`tests/postgresql/test_provider_credentials*.py`、`test_provider_credentials_api.py` | AES-GCM/AAD/KEK、轮换、撤销、精确版本、临时 Home、metadata-only API、审计无 Secret |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |

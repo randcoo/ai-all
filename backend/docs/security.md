@@ -174,6 +174,16 @@ Settings 额外边界：
 - Setting/Flag 与 Audit Event 同事务，审计失败整体回滚；
 - Settings 快照只包含非 Secret 值和资源引用。
 
+Provider Credential 额外边界：
+
+- Secret 使用每版本随机 DEK 和 AES-256-GCM 加密，DEK 再由本地 32 字节 KEK 包裹；
+- 12 字节 nonce、16 字节 tag、canonical AAD 绑定 credential/owner/provider/dek/KEK 元数据；
+- KEK 只从只读文件加载；`NEXA_KEK_HEX` 仅限本地测试；
+- 创建/轮换必须先通过 Provider validator；默认 validator 不可用时返回 503，不激活未校验 Secret；
+- API 与 Audit 只返回 IDs、状态、masked hint 和 key version；
+- Temporary Provider Home 为 `0700`，退出上下文时删除，Secret 不写入仓库或 Home 文件；
+- 撤销/过期/精确版本不匹配时失败关闭，不跨 User 或版本回退。
+
 ## 9. 部署安全
 
 - 容器默认非 Root 用户；

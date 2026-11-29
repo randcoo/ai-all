@@ -71,11 +71,17 @@ backend/
 │       │   ├── polling.py                GitHub PR 轮询与限流退避
 │       │   ├── github.py                 gh CLI 与评论/Review 发布
 │       │   └── publication.py            人工批准后的发布编排
-│       └── settings/
+│       ├── settings/
 │           ├── definitions.py            Setting / Feature Flag Registry
 │           ├── validation.py             类型与 Secret 校验
 │           ├── service.py                 precedence、ETag、审计、快照
 │           └── router.py                 /api/settings/v1
+│       └── provider_credentials/
+│           ├── crypto.py                  AES-256-GCM envelope 与 AAD
+│           ├── kek.py                    本地 KEK 加载
+│           ├── service.py                 创建、轮换、撤销、精确版本解析
+│           ├── isolation.py               Temporary Provider Home
+│           └── router.py                 metadata-only credential API
 ├── tests/                            自动化测试
 ├── alembic/                          PostgreSQL 迁移环境与 baseline
 ├── db/bootstrap_roles.sql            Migrator/Runtime/Retention bootstrap
@@ -151,6 +157,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 6. Settings Registry
 
 `/api/settings/v1` 提供代码定义的 Setting/Feature Flag、Global/Workspace/default precedence、ETag/If-Match、RFC 9457 错误、事务审计和 Review Job 配置快照。Settings 只使用 PostgreSQL Runtime DSN；未配置 `DATABASE_URL` 时返回 503，不回退到 SQLite 或环境变量。
+
+### 7. Provider Credentials
+
+`/api/integrations/v1/provider-credentials` 提供每 User、每 Provider 的版本化 Secret metadata。Secret 通过 AES-256-GCM envelope 加密，KEK/DEK 分离，AAD 绑定身份与密钥元数据；创建/轮换需要 Provider validator，默认未配置时返回 503。响应和 Audit 不包含 Secret、ciphertext、nonce、DEK 或 KEK material。
 
 ## 文档导航
 

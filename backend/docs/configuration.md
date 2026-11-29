@@ -31,6 +31,11 @@ flowchart LR
 | `DATABASE_URL` | 空 | PostgreSQL Runtime DSN；baseline 阶段不切换现有运行时 |
 | `MIGRATOR_DATABASE_URL` | 空 | Alembic Migrator DSN |
 | `AUDIT_RETENTION_DATABASE_URL` | 空 | Audit Retention DSN |
+| `BOOTSTRAP_USER_ID` | 空 | Provider Credential API 的受信任 User 身份；不接受客户端传入 |
+| `NEXA_KEK_FILE` | 空 | 生产本地 KEK 的只读文件路径，必须 32 字节且权限不宽于 0600 |
+| `NEXA_KEK_HEX` | 空 | 仅用于本地测试的 32 字节 KEK hex |
+| `NEXA_KEK_REF` | `local` | KEK Registry 引用 |
+| `NEXA_KEK_VERSION` | `1` | KEK Registry 版本 |
 | `WORK_ROOT` | `/tmp/nexa` | clone/fetch 临时目录 |
 | `COMMAND_TIMEOUT_SECONDS` | `900` | Git/Qoder 子进程超时 |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 允许的前端 Origin，逗号分隔 |
@@ -127,6 +132,7 @@ Deployment 将 Secret 映射为环境变量，并将 SQLite 路径放在 PVC。�
 
 - `API_KEY` 已设置且不是示例值；
 - `DATABASE_URL` 指向 PostgreSQL Runtime role；Settings API 需要该变量，现有 SQLite Review demo 不依赖它；
+- Provider Credential API 还需要 `BOOTSTRAP_USER_ID` 和可用 KEK；缺失时返回 503；
 - `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
 - PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
 - `SQLITE_PATH` 位于当前 Demo 持久化目录；

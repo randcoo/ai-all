@@ -120,6 +120,10 @@ _Avoid_: API key, token, provider config
 One immutable encrypted generation of a Provider Credential, with its own lifecycle status and cryptographic metadata.
 _Avoid_: Token version, key rotation, credential copy
 
+**Credential Envelope**:
+The encrypted Secret, wrapped data-encryption key, nonce, and binding metadata required to decrypt one Credential Version.
+_Avoid_: Secret blob, token payload
+
 **Temporary Provider Home**:
 A task-scoped, short-lived directory containing the minimum Provider configuration and state required for one execution.
 _Avoid_: Config directory, workspace, session folder
