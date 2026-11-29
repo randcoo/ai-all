@@ -24,7 +24,7 @@ EXPECTED_ISSUES = {
     "correctness", "security", "tests", "error_handling", "performance",
     "maintainability", "documentation", "other",
 }
-EXPECTED_REVISION = "0006_skill_version_source"
+EXPECTED_REVISION = "0007_runtime_migration_guard"
 
 
 class BaselineVerificationError(RuntimeError):

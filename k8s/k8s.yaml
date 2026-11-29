@@ -1,41 +1,91 @@
-apiVersion: v1
-kind: PersistentVolumeClaim
+apiVersion: batch/v1
+kind: Job
 metadata:
-  name: nexa-data
+  name: nexa-migration
+  labels:
+    app.kubernetes.io/part-of: nexa
+    app.kubernetes.io/component: migration
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: nexa
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["alembic"]
+          args: ["upgrade", "head"]
+          env:
+            - name: MIGRATOR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: migrator-dsn
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: nexa
+  name: nexa-api
+  labels:
+    app.kubernetes.io/part-of: nexa
 spec:
   selector:
-    app: nexa
+    app.kubernetes.io/component: api
   ports:
     - name: http
       port: 8000
-      targetPort: 8000
+      targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nexa
+  name: nexa-api
+  labels:
+    app.kubernetes.io/part-of: nexa
+    app.kubernetes.io/component: api
 spec:
   replicas: 1
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
-      app: nexa
+      app.kubernetes.io/component: api
   template:
     metadata:
       labels:
-        app: nexa
+        app.kubernetes.io/part-of: nexa
+        app.kubernetes.io/component: api
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -44,63 +94,199 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: verify-migrations
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.db.startup"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
       containers:
         - name: api
-          image: nexa:qoder-poll
+          image: nexa:k8s-v1
           imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
           ports:
             - name: http
               containerPort: 8000
           env:
-            - name: APP_NAME
-              value: Nexa
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
                   name: nexa-secrets
                   key: api-key
+            - name: BOOTSTRAP_USER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: bootstrap-user-id
+            - name: NEXA_KEK_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: kek-hex
+            - name: WORKER_ENABLED
+              value: "0"
+            - name: GITHUB_POLL_ENABLED
+              value: "0"
+            - name: PUBLIC_BASE_URL
+              value: "https://nexa.example.invalid"
+            - name: CORS_ORIGINS
+              value: "https://nexa.example.invalid"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: skill-bundles
+              mountPath: /data/skill-bundles
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: skill-bundles
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexa-reviewer
+  labels:
+    app.kubernetes.io/part-of: nexa
+    app.kubernetes.io/component: reviewer
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: reviewer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: nexa
+        app.kubernetes.io/component: reviewer
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 960
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: verify-migrations
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.db.startup"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+      containers:
+        - name: reviewer
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.modules.agent_runner.reviewer_runner"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
+            - name: NEXA_KEK_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: kek-hex
+                  optional: true
             - name: GITHUB_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: nexa-secrets
                   key: github-token
-            - name: QODER_PERSONAL_ACCESS_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: nexa-secrets
-                  key: qoder-token
-            - name: SQLITE_PATH
-              value: /data/nexa.db
-            - name: QODER_CONFIG_DIR
-              value: /data/qoder
-            - name: WORK_ROOT
-              value: /tmp/nexa
-            - name: WORKER_THREADS
-              value: "2"
-            - name: WORKER_ENABLED
-              value: "1"
-            - name: GITHUB_POLL_ENABLED
-              value: "1"
-            - name: GITHUB_POLL_REPOSITORIES
-              value: randcoo/ai-factory
-            - name: GITHUB_POLL_INTERVAL_SECONDS
-              value: "300"
-            - name: GITHUB_POLL_BACKOFF_SECONDS
-              value: "900"
-            - name: QODER_MAX_TURNS
-              value: "20"
+                  optional: true
+            - name: REVIEWER_EXECUTION_ENABLED
+              value: "0"
+            - name: IMAGE_VERSION
+              value: k8s-v1
             - name: COMMAND_TIMEOUT_SECONDS
               value: "900"
-            - name: PUBLIC_BASE_URL
-              value: http://localhost:8000
           securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
-              drop:
-                - ALL
-              add:
-                - SYS_ADMIN
+              drop: ["ALL"]
             seccompProfile:
-              type: Unconfined
+              type: RuntimeDefault
           resources:
             requests:
               cpu: 100m
@@ -108,22 +294,87 @@ spec:
             limits:
               cpu: "2"
               memory: 4Gi
-          readinessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 15
-            periodSeconds: 10
           volumeMounts:
-            - name: data
-              mountPath: /data
+            - name: work
+              mountPath: /tmp/nexa
       volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: nexa-data
+        - name: work
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexa-publisher
+  labels:
+    app.kubernetes.io/part-of: nexa
+    app.kubernetes.io/component: publisher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: publisher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: nexa
+        app.kubernetes.io/component: publisher
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: verify-migrations
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.db.startup"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+      containers:
+        - name: publisher
+          image: nexa:k8s-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.modules.agent_runner.publisher_runner"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: nexa-secrets
+                  key: runtime-dsn
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

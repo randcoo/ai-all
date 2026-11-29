@@ -6,7 +6,7 @@ Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构
 
 | 项目状态 | 技术形态 | Review 提供方 | 发布策略 |
 | --- | --- | --- | --- |
-| MVP，可本地端到端运行 | Python + React + SQLite | Qoder CLI | 人工批准后发布 |
+| 平台开发中，PostgreSQL 基础设施可本地验收 | Python + React + PostgreSQL | Qoder CLI / Codex CLI | 人工批准后发布 |
 
 ## 界面预览
 
@@ -22,33 +22,31 @@ Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构
 - **多语言内容**：Findings 与发布评论支持 English、简体中文、한국어。
 - **人工审核闭环**：支持编辑、批准、拒绝、单条 Approve + Publish 和 Request changes。
 - **可控发布**：只有 `approved` finding 能发布 inline comment；自建 PR 的 Request changes 自动回退为 COMMENT Review。
-- **轻量队列**：直接使用 SQLite WAL 和 `BEGIN IMMEDIATE`，最多两个 Worker，不引入 Redis、RQ 或其他消息队列。
+- **可扩展队列**：使用 PostgreSQL `FOR UPDATE SKIP LOCKED`、Lease/Heartbeat/Reaper，固定两个 Reviewer Pod，不引入 Redis、RQ 或其他消息队列。
 - **运行可观测**：后台展示 Worker 在线数量、idle/busy、当前 Job 与队列统计。
 
 ## 系统架构
 
 ```mermaid
 flowchart LR
-    GH[GitHub Pull Requests] -->|gh api polling| API[FastAPI API]
-    API -->|jobs / findings / poll state| DB[(SQLite WAL)]
-    DB -->|claim job| W1[Review Worker 1]
-    DB -->|claim job| W2[Review Worker 2]
-    W1 --> Git[git clone / fetch]
-    W2 --> Git
-    Git --> Qoder[Qoder CLI]
-    Qoder -->|structured JSON + zh/ko| DB
+    GH[GitHub Pull Requests] -->|Webhook / API| API[FastAPI API]
+    API -->|plans / jobs / tasks| DB[(PostgreSQL ai_factory)]
+    DB -->|claim one Task| R1[Reviewer Pod 1]
+    DB -->|claim one Task| R2[Reviewer Pod 2]
+    R1 --> Git[git clone / fetch PR Head]
+    R2 --> Git
+    Git --> Qoder[Qoder / Codex read-only]
+    Qoder -->|structured findings| DB
     UI[React Console] -->|X-API-Key| API
-    API -->|human decision| DB
-    DB -->|approved findings| Pub[Publication Service]
-    Pub -->|gh api| GH
-    API -->|REQUEST_CHANGES or COMMENT| GH
+    DB -->|human approval| Pub[Publication Service]
+    Pub -->|GHES App / PAT| GH
 ```
 
 设计目标是“模块化单体控制面 + PostgreSQL 共享数据层”：
 
-- API、Settings、Review Queue、Synthesis 与 Publication 按业务模块组织，当前本地验收运行在同一个 FastAPI 进程中。
-- PostgreSQL 16 的 `ai_factory` 是 canonical 数据层，保存任务队列、Review 结果、审核状态、Settings 与审计事件。
-- Kubernetes 目标拓扑使用固定 Reviewer/Publisher Pod；本地 WSL Kubernetes 部署与 Worker/Pod 验收仍在后续主线任务中。
+- API、Settings、Review Queue、Synthesis 与 Publication 按业务模块组织；PostgreSQL Runtime 启动不执行 DDL，Migrator 由独立 Job 执行。
+- PostgreSQL 16 的 `ai_factory` 是 canonical 数据层，保存任务队列、Review 结果、审核状态、Settings 与审计事件；SQLite 仅保留为未配置 `DATABASE_URL` 时的旧 Demo 路径。
+- Kubernetes 清单定义 Migration Job、API、两个固定 Reviewer 与 Publisher；真实 Provider/GHES 验收仍需有效凭据和可信 Codex profile。
 - 未来模块可以在 `backend/app/modules/` 和 `frontend/src/modules/` 下独立扩展。
 
 ## 技术栈
@@ -160,32 +158,27 @@ npm run dev
 
 ### 4. 启用真实 Qoder Review
 
-先准备两个独立登录态：
+PostgreSQL 路径通过 Provider Credentials API 获取版本化 Qoder PAT，并在 Temporary Provider Home 中注入 `QODER_PERSONAL_ACCESS_TOKEN`；不读取 Qoder Desktop/浏览器登录态。创建 active Credential 前需要接入真实 Provider validator，当前未配置时 API 会明确返回 503。
+
+准备好 Credential、Model/Worker Profile、Review Plan 和 GitHub 访问后，在单独终端启动 Reviewer：
 
 ```bash
-gh auth login
-qoder login
+export DATABASE_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
+export NEXA_KEK_HEX='<64-hex-characters>'
+export GITHUB_TOKEN="$(gh auth token)"  # 仅 github.com 公共仓库；GHES 使用 App Installation
+export REVIEWER_EXECUTION_ENABLED=1
+export WORK_ROOT=/tmp/nexa
+(cd backend && python -m app.modules.agent_runner.reviewer_runner)
 ```
 
-Qoder Desktop 的登录态不能直接供独立 CLI 使用。容器部署推荐注入 `QODER_PERSONAL_ACCESS_TOKEN`，本地开发也可以使用 `qoder login` 生成的配置目录。
-
-```bash
-export GITHUB_TOKEN="$(gh auth token)"
-export QODER_CONFIG_DIR="$HOME/.qoder"
-export WORKER_ENABLED=1
-export GITHUB_POLL_ENABLED=1
-export GITHUB_POLL_REPOSITORIES="owner/repository"
-export GITHUB_POLL_INTERVAL_SECONDS=300
-```
-
-然后重新启动后端。Worker 会自动领取队列任务，但 Review 结果只会保存为 `pending`，必须由人类审核后才能发布。
+Reviewer 每次最多领取一个 Task，结果保存为 raw Findings，再进入 Synthesis 与人工 Final Finding 审核；不会自动发布 GitHub 评论。未配置 `DATABASE_URL` 的旧 SQLite Demo 才使用 `WORKER_ENABLED=1` 和 `qoder login`。
 
 ## 开发规范
 
 ### 必须遵守的架构约束
 
 1. **不引入外部队列**：使用 PostgreSQL `FOR UPDATE SKIP LOCKED`、Lease/Heartbeat/Reaper，不增加 Redis、RQ、RabbitMQ。
-2. **固定 Reviewer 容量**：本地 Worker 并发限制为 1–2；Kubernetes 目标拓扑使用两个固定 Reviewer Pod。
+2. **固定 Reviewer 容量**：Kubernetes 使用两个固定 Reviewer Pod，每个 Pod 同时最多Claim一个 Task；旧 SQLite Demo 的进程内并发限制为 1–2。
 3. **人工发布门禁不可绕过**：任何自动任务只能生成 Findings，只有人工批准后才能发布。
 4. **PostgreSQL 角色分离**：Migrator 执行 DDL，Runtime 只执行业务 DML，Retention 只能删除 Audit Events；正常启动不执行 DDL。
 5. **Qoder/Codex 只读**：Provider 只能读取被 Review 的仓库，不能修改文件或执行任意命令。

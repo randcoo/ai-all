@@ -27,10 +27,10 @@ flowchart LR
 | `APP_NAME` | `Nexa` | 应用名称 |
 | `API_KEY` | 空，启动时必需 | 管理 API 鉴权 Key |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | 创建 Job 返回的 status URL 前缀 |
-| `SQLITE_PATH` | `./data/nexa.db` | 当前 Demo/offline 运行时使用的 SQLite 文件 |
-| `DATABASE_URL` | 空 | PostgreSQL Runtime DSN；baseline 阶段不切换现有运行时 |
-| `MIGRATOR_DATABASE_URL` | 空 | Alembic Migrator DSN |
-| `AUDIT_RETENTION_DATABASE_URL` | 空 | Audit Retention DSN |
+| `SQLITE_PATH` | `./data/nexa.db` | 仅旧 Demo/offline 运行时使用；配置 `DATABASE_URL` 后不访问 SQLite |
+| `DATABASE_URL` | 空 | PostgreSQL Runtime DSN；PostgreSQL 模式必需 |
+| `MIGRATOR_DATABASE_URL` | 空 | Alembic Migrator DSN，只注入 Migration Job |
+| `RETENTION_DATABASE_URL` | 空 | Audit Retention DSN |
 | `BOOTSTRAP_USER_ID` | 空 | Provider Credential API 的受信任 User 身份；不接受客户端传入 |
 | `NEXA_KEK_FILE` | 空 | 生产本地 KEK 的只读文件路径，必须 32 字节且权限不宽于 0600 |
 | `NEXA_KEK_HEX` | 空 | 仅用于本地测试的 32 字节 KEK hex |
@@ -140,13 +140,15 @@ export GITHUB_POLL_REPOSITORIES="randcoo/ai-factory"
 
 ## 8. Kubernetes 配置
 
-Secret 需要三个键：
+`k8s/k8s.yaml` 定义 Migration Job、API、两个 Reviewer 与 Publisher。`k8s/secret.example.yaml` 包含：
 
-- `api-key`
-- `github-token`
-- `qoder-token`
+- `runtime-dsn`、`migrator-dsn`、`retention-dsn`
+- `api-key`、`kek-hex`、`bootstrap-user-id`
+- 可选 `github-token`
 
-Kubernetes 目标拓扑将 API、Migration Job、固定 Reviewer Pod 与 Publisher 分离，并连接外部 PostgreSQL。不要把 SQLite 或浏览器本地状态当作 canonical Runtime；Provider Secret 通过专用 Secret/ Credential API 注入，不写入 Setting YAML。
+Migration Job 只接收 Migrator DSN；API/Reviewer/Publisher 只接收 Runtime DSN。三者的 init container 通过 `python -m app.db.startup` 校验迁移 head，Runtime 对 `public.alembic_version` 只有 SELECT 权限。PostgreSQL 启动路径不初始化 SQLite，也不启动旧进程内 Worker/Poller。
+
+Reviewer 默认 `REVIEWER_EXECUTION_ENABLED=0`，用于注册和心跳验收。开启真实执行前需配置 Provider Credential、GHES App/公共仓库 Token 和可信 Codex profile；基础设施健康不代表真实 Provider/GHES 已验收。部署命令见 [运行手册](../../docs/RUNBOOK.md#5-kubernetes)。
 
 ## 9. 配置检查清单
 

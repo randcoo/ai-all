@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
-from app.core.config import API_KEY, CORS_ORIGINS, GITHUB_POLL_ENABLED, WORKER_ENABLED
+from app.core.config import API_KEY, CORS_ORIGINS, DATABASE_URL, GITHUB_POLL_ENABLED, WORKER_ENABLED
 from app.modules.audit.errors import AuditError
 from app.modules.audit.router import audit_error_handler
 from app.modules.agent_runner.db import (
@@ -36,11 +36,13 @@ from app.modules.settings.errors import SettingsError
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if not API_KEY:
         raise RuntimeError("API_KEY must be set")
-    init_db()
-    requeue_running_jobs()
-    recover_interrupted_publications()
-    workers = start_workers() if WORKER_ENABLED else None
-    poller = start_poller() if GITHUB_POLL_ENABLED else None
+    legacy_sqlite = not DATABASE_URL
+    if legacy_sqlite:
+        init_db()
+        requeue_running_jobs()
+        recover_interrupted_publications()
+    workers = start_workers() if legacy_sqlite and WORKER_ENABLED else None
+    poller = start_poller() if legacy_sqlite and GITHUB_POLL_ENABLED else None
     try:
         yield
     finally:

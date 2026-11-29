@@ -246,21 +246,82 @@ class ReviewQueueService:
     def register_worker(self, pod_name: str, worker_profile_id: str | None, image_version: str, request_id: str | None = None) -> dict[str, Any]:
         if not pod_name or not image_version:
             raise ReviewQueueError(400, 'review_worker.invalid', 'pod_name and image_version are required')
-        worker_id = uuid4()
         now = self._now()
         try:
             with self.engine.begin() as connection:
-                connection.execute(insert(domain.worker_instances).values(
-                    id=worker_id, pod_name=pod_name, worker_profile_id=worker_profile_id,
-                    image_version=image_version, status='online', current_task_id=None,
-                    last_heartbeat_at=now, started_at=now, created_at=now, updated_at=now,
-                ))
+                existing = connection.execute(select(domain.worker_instances).where(
+                    domain.worker_instances.c.pod_name == pod_name,
+                ).with_for_update()).mappings().first()
+                if existing is not None:
+                    if existing['current_task_id'] is not None:
+                        raise ReviewQueueError(409, 'review_worker.pod_busy', 'Worker Pod still owns a Task')
+                    connection.execute(update(domain.worker_instances).where(
+                        domain.worker_instances.c.id == existing['id'],
+                    ).values(
+                        worker_profile_id=worker_profile_id, image_version=image_version,
+                        status='online', last_heartbeat_at=now, started_at=now,
+                        stopped_at=None, updated_at=now,
+                    ))
+                    worker_id = existing['id']
+                else:
+                    worker_id = uuid4()
+                    connection.execute(insert(domain.worker_instances).values(
+                        id=worker_id, pod_name=pod_name, worker_profile_id=worker_profile_id,
+                        image_version=image_version, status='online', current_task_id=None,
+                        last_heartbeat_at=now, started_at=now, created_at=now, updated_at=now,
+                    ))
                 self._audit(connection, 'review_worker.registered', 'worker_instance', str(worker_id), metadata={'request_id': request_id})
+        except ReviewQueueError:
+            raise
         except IntegrityError as exc:
             raise ReviewQueueError(409, 'review_worker.pod_conflict', 'Worker Pod name already exists') from exc
         except SQLAlchemyError as exc:
             raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
         return {'id': str(worker_id), 'pod_name': pod_name, 'status': 'online', 'current_task_id': None}
+
+    def stop_worker(self, worker_id: str, request_id: str | None = None) -> dict[str, Any]:
+        now = self._now()
+        try:
+            with self.engine.begin() as connection:
+                worker = connection.execute(select(domain.worker_instances).where(
+                    domain.worker_instances.c.id == worker_id,
+                ).with_for_update()).mappings().first()
+                if worker is None:
+                    raise ReviewQueueError(404, 'review_worker.not_found', 'Worker not found')
+                if worker['current_task_id'] is not None:
+                    raise ReviewQueueError(409, 'review_worker.not_idle', 'Worker is not idle')
+                connection.execute(update(domain.worker_instances).where(
+                    domain.worker_instances.c.id == worker_id,
+                ).values(status='offline', stopped_at=now, updated_at=now))
+                self._audit(connection, 'review_worker.stopped', 'worker_instance', worker_id, metadata={'request_id': request_id})
+        except ReviewQueueError:
+            raise
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
+        return {'id': worker_id, 'status': 'offline'}
+
+    def reap_workers(self, stale_after_seconds: int = 120) -> int:
+        if stale_after_seconds <= 0:
+            raise ReviewQueueError(400, 'review_worker.stale_window_invalid', 'Stale window must be positive')
+        now = self._now()
+        cutoff = now - timedelta(seconds=stale_after_seconds)
+        count = 0
+        try:
+            with self.engine.begin() as connection:
+                rows = connection.execute(select(domain.worker_instances).where(
+                    domain.worker_instances.c.current_task_id.is_(None),
+                    domain.worker_instances.c.status != 'offline',
+                    domain.worker_instances.c.last_heartbeat_at < cutoff,
+                ).with_for_update(skip_locked=True)).mappings().all()
+                for worker in rows:
+                    connection.execute(update(domain.worker_instances).where(
+                        domain.worker_instances.c.id == worker['id'],
+                    ).values(status='offline', stopped_at=now, updated_at=now))
+                    self._audit(connection, 'review_worker.recovered', 'worker_instance', worker['id'], metadata={'code': 'heartbeat_stale'})
+                    count += 1
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
+        return count
 
     def _task_metadata(self, row) -> dict[str, Any]:
         return _jsonable(dict(row))
@@ -328,10 +389,21 @@ class ReviewQueueService:
             raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
         return self.get_task(task_id) if task_id else None
 
-    def heartbeat(self, worker_id: str, task_id: str) -> dict[str, Any]:
+    def heartbeat(self, worker_id: str, task_id: str | None) -> dict[str, Any]:
         now = self._now()
         try:
             with self.engine.begin() as connection:
+                if task_id is None:
+                    worker = connection.execute(select(domain.worker_instances).where(
+                        domain.worker_instances.c.id == worker_id,
+                        domain.worker_instances.c.current_task_id.is_(None),
+                    ).with_for_update()).mappings().first()
+                    if worker is None:
+                        raise ReviewQueueError(409, 'review_worker.not_idle', 'Worker is not idle')
+                    connection.execute(update(domain.worker_instances).where(domain.worker_instances.c.id == worker_id).values(
+                        last_heartbeat_at=now, updated_at=now,
+                    ))
+                    return _jsonable(dict(worker))
                 task = connection.execute(select(domain.review_tasks).where(
                     domain.review_tasks.c.id == task_id,
                 ).with_for_update()).mappings().first()

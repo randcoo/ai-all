@@ -111,22 +111,34 @@ Swagger：`http://localhost:8000/docs`
 
 ## 5. Kubernetes
 
+目标拓扑是 Migration Job、API、两个固定 Reviewer 与 Publisher，全部连接 PostgreSQL `ai_factory`。应用 Pod 只接收 Runtime DSN；Migrator DSN 只注入 Migration Job。API/Reviewer/Publisher 的 init container 会读取 `public.alembic_version`，迁移未完成或版本不匹配时保持不可用。
+
 ```bash
 cp k8s/secret.example.yaml /tmp/nexa-secret.yaml
 # 编辑 /tmp/nexa-secret.yaml，替换全部示例凭据
-kubectl apply -f /tmp/nexa-secret.yaml
-kubectl apply -f k8s/k8s.yaml
-kubectl port-forward svc/nexa 8000:8000
+kubectl create namespace nexa --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -n nexa -f /tmp/nexa-secret.yaml
+
+docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:k8s-v1 .
+kind load docker-image --name <cluster-name> nexa:k8s-v1
+
+kubectl apply -n nexa -f k8s/k8s.yaml
+kubectl wait --for=condition=complete job/nexa-migration -n nexa --timeout=180s
+kubectl rollout status deployment/nexa-api -n nexa --timeout=180s
+kubectl rollout status deployment/nexa-reviewer -n nexa --timeout=180s
+kubectl rollout status deployment/nexa-publisher -n nexa --timeout=180s
+kubectl port-forward -n nexa svc/nexa-api 8000:8000
 ```
 
-部署约束：
+Secret 键：
 
-- 必须保持 `replicas: 1`。
-- 必须使用 `Recreate` 策略。
-- SQLite PVC 使用 `ReadWriteOnce`。
-- Secret 示例文件不能直接用于生产，也不能提交真实凭据。
-- `nexa:qoder-poll` 需先推送到集群可访问的镜像仓库，或在本地集群中执行 `kind load docker-image nexa:qoder-poll`。
-- Kubernetes Secret 需要 `api-key`、`github-token`、`qoder-token` 三个键。
+- `runtime-dsn`、`migrator-dsn`、`retention-dsn`：三个独立 PostgreSQL role；
+- `api-key`、`kek-hex`、`bootstrap-user-id`：API 鉴权、Provider Credential KEK 与受信任 User；
+- `github-token`：可选，仅用于 `github.com` 公共仓库；GHES 使用 GitHub App Installation。
+
+默认 `REVIEWER_EXECUTION_ENABLED=0`，Reviewer 只注册和空闲心跳，不Claim Task，用于验证基础设施。真实执行前必须创建 active Provider Credential、配置 GHES App 或公共仓库 Token；Codex 还需挂载 Operator 管理的可信 permission profile 并设置 `CODEX_PERMISSION_PROFILE_PATH`。Publisher 只恢复 stale publication Attempt，不会批准或发布未人工批准的 Finding。
+
+所有 Pod 使用 UID/GID 10001、只读根文件系统、`emptyDir` 工作目录、dropped capabilities 与 `RuntimeDefault` seccomp，不挂载 ServiceAccount Token，也不使用 SQLite PVC 或嵌套容器运行时。
 
 ## 6. GitHub CLI 轮询
 

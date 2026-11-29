@@ -20,14 +20,15 @@ Nexa 是一个可扩展的智能助手平台。当前业务模块 `agent-runner`
 ```mermaid
 flowchart TB
     UI[React Console] -->|X-API-Key| API[FastAPI Router]
-    Poller[GitHub CLI Poller] -->|enqueue / dedupe| DB[(SQLite WAL)]
-    API -->|jobs / findings / decisions| DB
-    DB -->|claim| Worker[Review Workers ≤ 2]
-    Worker -->|clone / fetch| Git[Git]
-    Worker -->|read-only review| Qoder[Qoder CLI]
+    API[FastAPI Router] -->|plans / jobs / decisions| DB[(PostgreSQL ai_factory)]
+    DB -->|claim one Task| R1[Reviewer Pod 1]
+    DB -->|claim one Task| R2[Reviewer Pod 2]
+    R1 -->|clone / fetch PR Head| Git[Git]
+    R2 -->|clone / fetch PR Head| Git
+    Git --> Qoder[Qoder / Codex read-only]
     Qoder -->|structured findings| DB
     API -->|approved only| Publisher[Publication Service]
-    Publisher -->|inline comments / reviews| GitHub[GitHub]
+    Publisher -->|GHES App / PAT| GitHub[GitHub]
 ```
 
 | 路径 | 作用 |
@@ -44,17 +45,16 @@ flowchart TB
 | `frontend/tests/` | Vitest 与 Testing Library 测试 |
 | `frontend/e2e/` | Playwright 浏览器流程 |
 | `docs/` | 架构、PRD、运行手册、设计取舍 |
-| `k8s/` | 单副本 Deployment、PVC、Secret 示例 |
+| `k8s/` | Migration/API/双 Reviewer/Publisher 清单与 Secret 示例 |
 
 ## 3. 不可破坏的约束
 
 ### 3.1 数据与并发
 
 - 不引入 Redis、RQ、RabbitMQ 或其他外部队列。
-- 当前 Demo/offline 运行时使用 SQLite，保持 WAL 模式；Job Claim、Finding 发布 Claim 使用 `BEGIN IMMEDIATE`。
-- PostgreSQL 16 `ai_factory` 是后续 canonical 数据层，使用 SQLAlchemy Core metadata 和 Alembic baseline；baseline 阶段不切换运行时，也不导入 SQLite 数据。
-- PostgreSQL 的 Migrator/Runtime/Audit Retention 角色必须分离；应用启动不得执行 DDL。
-- 当前 SQLite Demo 的 Kubernetes 部署保持 `replicas: 1`、`Recreate` 和 `ReadWriteOnce` PVC；后续 PostgreSQL Reviewer 目标为两个固定 Pods、one Task per Pod、PostgreSQL Leases。
+- 当前 Demo/offline 运行时可使用 SQLite；配置 `DATABASE_URL` 后 PostgreSQL `ai_factory` 是唯一 canonical 数据层，不导入 SQLite 数据。
+- PostgreSQL 的 Migrator/Runtime/Audit Retention 角色必须分离；应用启动不得执行 DDL。Runtime 只读 `public.alembic_version` 用于迁移门禁。
+- Kubernetes 使用两个固定 Reviewer Pod、one Task per Pod、PostgreSQL Leases；API、Reviewer、Publisher 均为独立工作负载，无 SQLite PVC。
 
 ### 3.2 人工审核
 
@@ -83,6 +83,7 @@ source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
 
 export API_KEY=dev-key
+export DATABASE_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
 export WORKER_ENABLED=0
 export GITHUB_POLL_ENABLED=0
 
@@ -109,7 +110,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 ### Docker
 
 ```bash
-docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:qoder-poll .
+docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:k8s-v1 .
 ```
 
 ## 5. 后端开发规范

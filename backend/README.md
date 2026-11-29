@@ -1,6 +1,6 @@
 # Nexa Backend
 
-> Python + FastAPI 后端，负责 GitHub PR 轮询、Qoder Review、SQLite Demo 队列、PostgreSQL greenfield baseline、人工审核状态机和 GitHub 评论发布。
+> Python + FastAPI 后端，负责 GitHub PR 接入、Qoder/Codex Review、PostgreSQL 任务队列、人工审核状态机、Synthesis 与 GitHub 评论发布；SQLite 仅保留旧 Demo/offline 路径。
 
 [返回项目首页](../README.md) · [开发代理约定](../AGENTS.md) · [运行手册](../docs/RUNBOOK.md)
 
@@ -8,22 +8,23 @@
 
 Nexa Backend 把一次 PR Review 拆成可追踪、可恢复、可人工控制的步骤：
 
-1. GitHub CLI 发现 open PR；
-2. SQLite 队列创建 Review Job；
-3. Worker 拉取 PR Head 并生成 diff；
-4. Qoder CLI 返回结构化 findings 与中英韩翻译；
-5. 人类审核 findings；
+1. GitHub App/GHES 或 API 提供 PR 元数据与 diff；
+2. PostgreSQL Review Plan/Job/Task 原子快照执行配置；
+3. 固定 Reviewer Pod Claim 一个 Task，拉取精确 PR Head；
+4. Qoder/Codex 返回结构化 Findings，由强模型 Synthesis 汇总；
+5. 人类审核 Final Findings；
 6. 发布服务只发布 approved 内容；
-7. GitHub Comment/Review ID 回写 SQLite。
+7. GitHub Comment/Review ID 与 Attempt 回写 PostgreSQL。
 
 ```mermaid
 flowchart LR
-    GH[GitHub] --> Poller[GitHub CLI Poller]
-    Poller --> DB[(SQLite)]
-    DB --> Workers[Workers ≤ 2]
-    Workers --> Qoder[Qoder CLI]
+    GH[GitHub] --> API[FastAPI / GitHub App]
+    API --> DB[(PostgreSQL ai_factory)]
+    DB --> Reviewers[Two fixed Reviewer Pods]
+    Reviewers --> Qoder[Qoder / Codex read-only]
     Qoder --> DB
-    DB --> Human[Human Review]
+    DB --> Synthesis[Strong-model Synthesis]
+    Synthesis --> Human[Human Final Finding Review]
     Human --> Publisher[Publication Service]
     Publisher --> GH
 ```
@@ -35,8 +36,8 @@ flowchart LR
 | Python 3.11+ | 运行语言 |
 | FastAPI | REST API、依赖注入、OpenAPI |
 | Pydantic 2 | 请求与 Review Schema 校验 |
-| SQLite | 当前 Demo/offline 队列、幂等、状态和轮询游标 |
-| PostgreSQL 16 | 后续 canonical `ai_factory` 数据层 |
+| SQLite | 仅旧 Demo/offline 队列、幂等与轮询游标 |
+| PostgreSQL 16 | canonical `ai_factory` 数据层 |
 | SQLAlchemy 2 | PostgreSQL Core metadata |
 | Alembic | advisory-locked、事务化 schema baseline |
 | Uvicorn | ASGI 服务 |
@@ -58,7 +59,8 @@ backend/
 │   ├── db/
 │   │   ├── schema.py                 PostgreSQL 三 schema Core metadata
 │   │   ├── migrations.py            Alembic advisory lock
-│   │   └── verify.py                baseline drift/seed/privilege verifier
+│   │   ├── verify.py                baseline drift/seed/privilege verifier
+│   │   └── startup.py               Runtime migration-head guard
 │   ├── modules/github_app/
 │   │   ├── security.py              HMAC 与 stale-SHA
 │   │   ├── service.py               GHES/Installation/Binding/webhook
@@ -81,6 +83,9 @@ backend/
 │       │   ├── prompt_template_router.py Prompt Template HTTP API
 │       │   ├── review_queue.py           Plan/Job/Task、Claim、Lease、重试
 │       │   ├── review_queue_router.py    Review Queue HTTP API
+│       │   ├── reviewer_runner.py       固定 Reviewer Pod 注册、Claim、心跳与退出
+│       │   ├── review_repository.py     PR Head 精确 clone/fetch/checkout
+│       │   ├── publisher_runner.py      stale publication recovery 长驻命令
 │       │   ├── provider_execution.py     Credential/Prompt/Home/Heartbeat/适配器
 │       │   ├── provider_execution_router.py Worker 执行 HTTP API
 │       │   ├── synthesis_contracts.py     Synthesis 输入/输出与确定性校验
@@ -120,7 +125,7 @@ source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
 
 export API_KEY=dev-key
-export SQLITE_PATH=./data/nexa.db
+export DATABASE_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
 export WORKER_ENABLED=0
 export GITHUB_POLL_ENABLED=0
 
@@ -144,7 +149,7 @@ X-API-Key: <API_KEY>
 | API 开发 | 关闭 | 关闭 | 调试接口、Swagger、前端联调 |
 | 本地真实 Review | 开启 | 可关闭 | 手动创建 Job 并执行 Qoder |
 | 完整本地流程 | 开启 | 开启 | 轮询真实 GitHub PR 并人工发布 |
-| Kubernetes | 开启 | 开启 | 单副本、PVC、Secret 注入 |
+| Kubernetes PostgreSQL | API 关闭旧 Worker/Poller | 独立 Reviewer/Publisher | Migration/API/双 Reviewer/Publisher |
 
 启用真实 Provider 前需要分别认证：
 
@@ -157,9 +162,11 @@ Qoder Desktop 登录态不能直接供独立 CLI 使用。容器环境推荐注�
 
 ## 核心设计
 
-### 1. SQLite Demo 与 PostgreSQL baseline
+### 1. PostgreSQL canonical 数据层与旧 Demo
 
-当前运行路径使用 SQLite，Job Claim 和 Finding 发布 Claim 通过 `BEGIN IMMEDIATE` 保证原子性。后续 canonical 数据层是 PostgreSQL 16 `ai_factory`，已提供独立 Alembic baseline、47 张表、角色权限、不可变触发器、种子和 verifier；baseline change 不切换运行时，也不导入 SQLite 数据。
+配置 `DATABASE_URL` 后，Review Queue、Provider Execution、Synthesis、Settings、Credentials 与 Publication 都使用 PostgreSQL 16 `ai_factory`。Claim 使用 `FOR UPDATE SKIP LOCKED`，Lease/Heartbeat/Reaper 管理超时，Publisher Attempt 保证恢复与幂等。Migrator/Runtime/Retention role 分离，Runtime 只读迁移版本，应用启动不执行 DDL。
+
+未配置 `DATABASE_URL` 时才进入旧 SQLite Demo 路径。Kubernetes 不使用 SQLite PVC，也不在 API 进程内启动旧 Worker/Poller。
 
 ### 2. Worker 上限为 2
 
@@ -220,6 +227,12 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 `/api/agent-runner/v1` 的 PostgreSQL 发布路由只 Claim `approved` 或显式重试的 `failed` Final Findings，使用行锁、`publishing` 状态和 durable Attempt。GHES REST 适配器从 Workspace primary App Installation 或显式 Service Account 获取身份，固定校验 PR Head、path、line、side，并用 Finding ID + Head SHA + language marker 防止重复 inline comment。
 
 发布支持英文、中文、韩文、单条 approve-and-publish、batch、retry-failed 和状态查询。Request changes 聚合 `changes_requested` Findings；自建 PR 自动回退为 `COMMENT` Review。生产 GHES client 支持 `env://` 与 `file://` Secret reference、RS256 App JWT 和 Installation token；缺失 Secret 或 Repository binding 时失败关闭，真实验收仍需有效 GHES App/PAT。
+
+### 16. Kubernetes 工作负载
+
+`reviewer_runner` 使用 Pod 名注册 Worker；空闲或执行关闭时发送 idle heartbeat，开启后每次最多 Claim 一个 Task，在临时目录准备精确 PR Head，再调用 Provider Execution。SIGTERM 后停止 Claim，当前 Provider 在 900 秒超时和 960 秒 termination grace 内收敛。`publisher_runner` 每 60 秒调用 stale Attempt recovery，不改变人工批准门禁。
+
+`k8s/k8s.yaml` 使用同一镜像运行 Migration Job、API、两个 Reviewer 和 Publisher。init container 校验 Alembic head；所有 Pod 非 root、只读根文件系统、dropped capabilities、RuntimeDefault seccomp、无 ServiceAccount Token。本地 kind 已验证迁移、API health、两个 Worker 注册/心跳与 Publisher Running；真实 Provider/GHES 执行仍需有效凭据。
 
 ## 文档导航
 

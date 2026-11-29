@@ -163,6 +163,30 @@ def test_concurrent_claims_heartbeat_recovery_and_retry(migrated_database) -> No
     engine.dispose()
 
 
+def test_worker_can_restart_and_stale_workers_are_reaped(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    service = ReviewQueueService(engine)
+    worker = service.register_worker('reviewer-0', None, 'image-1')
+    service.heartbeat(worker['id'], None)
+    service.stop_worker(worker['id'])
+    restarted = service.register_worker('reviewer-0', None, 'image-2')
+    assert restarted['id'] == worker['id']
+    assert restarted['status'] == 'online'
+
+    stale = service.register_worker('reviewer-stale', None, 'image-1')
+    with engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE integrations.worker_instances SET last_heartbeat_at = :now WHERE id = :id"
+        ), {'now': datetime.now(timezone.utc) - timedelta(seconds=300), 'id': stale['id']})
+    assert service.reap_workers(120) == 1
+    with engine.connect() as connection:
+        status = connection.execute(text(
+            "SELECT status FROM integrations.worker_instances WHERE id = :id"
+        ), {'id': stale['id']}).scalar_one()
+    assert status == 'offline'
+    engine.dispose()
+
+
 def test_complete_with_findings_is_atomic_and_idempotent(migrated_database) -> None:
     engine = create_engine(migrated_database)
     service = ReviewQueueService(engine)

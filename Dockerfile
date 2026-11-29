@@ -40,6 +40,8 @@ RUN useradd --create-home --uid 10001 nexa \
 
 WORKDIR /app
 COPY --chown=nexa:nexa backend/app ./app
+COPY --chown=nexa:nexa backend/alembic ./alembic
+COPY --chown=nexa:nexa backend/alembic.ini ./alembic.ini
 COPY --from=frontend-build /frontend/dist ./app/static
 
 USER nexa
