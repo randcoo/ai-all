@@ -16,7 +16,7 @@
 
 - [x] 3.1 Build/load the image into local kind, apply the manifests, and verify Migration/API/two Reviewers/Publisher with real PostgreSQL.
 - [x] 3.2 Run backend regression, manifest validation, OpenSpec strict, documentation link/fence/Secret checks, and record Provider/GHES acceptance blockers.
-- [ ] 3.3 Archive, commit, and push `origin/main`.
+- [x] 3.3 Archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 
