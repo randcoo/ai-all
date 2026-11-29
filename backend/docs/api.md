@@ -597,3 +597,49 @@ Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记
 发布前会校验实时 PR Head 与 Job Head 一致，并使用确定性 marker 检查已有 inline comment。`zh`/`ko` 翻译缺失时返回 409，不静默回退英文。Request changes 只处理 `changes_requested` Findings；自建 PR 返回 `event=COMMENT` 与 `fallback=self_authored_comment`。
 
 GHES 身份来自 Workspace primary App Installation 或显式 Service Account。生产 client 支持 `env://NAME` 与 `file:///absolute/path` Secret reference、RS256 App JWT 和 Installation token；Secret 缺失、Repository/Installation 跨 GHES host 或 binding inactive 时返回 503/409，不会回退到公共 GitHub CLI 登录态。
+
+## 21. Audit Events API
+
+Base URL：`/api/platform/v1/audit-events`。当前 API Key 作为 Bootstrap Owner；未来 Membership 授权不在此 change 内。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/` | cursor 分页查询，支持 Workspace、actor、action、target、security class、时间过滤 |
+| `GET` | `/{event_id}` | 读取单条脱敏事件 |
+| `POST` | `/exports` | 创建最多 5,000 行的 CSV 导出，返回 202 与 export metadata |
+| `GET` | `/exports/{export_id}` | 读取导出状态、filters 与 row count |
+| `GET` | `/exports/{export_id}/download` | 下载 CSV |
+| `POST` | `/purge` | 通过 Retention role 执行有界批量清理 |
+
+查询示例：
+
+```http
+GET /api/platform/v1/audit-events?action=settings.updated&security_class=standard&limit=100
+X-API-Key: dev-key
+```
+
+事件固定按 `(created_at DESC, id DESC)` 排序；将 `next_cursor` 原样作为下一次请求的 `cursor`，并保持 filters 不变。非法 cursor/filter 返回 400 `application/problem+json`。
+
+导出示例：
+
+```http
+POST /api/platform/v1/audit-events/exports
+X-API-Key: dev-key
+Content-Type: application/json
+
+{"action":"finding.published","security_class":"security","limit":"5000"}
+```
+
+CSV 对公式单元格做前缀中和，响应和导出内容会递归删除 Secret 字段并掩码已知 token/private-key 值。导出内容只可通过 Owner 下载端点读取。
+
+保留清理：
+
+```http
+POST /api/platform/v1/audit-events/purge
+X-API-Key: dev-key
+Content-Type: application/json
+
+{"batch_size":"1000"}
+```
+
+standard 事件使用 `platform.audit.retention_days`（默认 90 天），security 事件默认 365 天；每类最多删除 `batch_size` 条。清理通过 `RETENTION_DATABASE_URL`，Runtime 不能 DELETE Audit Events。成功删除后写入 `audit.purged` 摘要；Retention DSN 缺失或不可用时返回 503，不回退到 Runtime DELETE。

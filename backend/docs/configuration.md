@@ -112,7 +112,8 @@ export MIGRATOR_DATABASE_URL='postgresql+psycopg://nexa_migrator:<password>@127.
 
 - `nexa_migrator`：拥有 schema 并执行 DDL、种子和 grants。
 - `nexa_runtime`：只有业务表 DML，不能执行 DDL。
-- `nexa_audit_retention`：只能删除 `platform.audit_events`。
+- `nexa_audit_retention`：只能读取和删除 `platform.audit_events`，不能修改业务表或 Audit 内容；
+- `RETENTION_DATABASE_URL`：仅注入执行 Audit purge 的 API/Job；未配置时查询和导出仍可用，purge 返回 503；
 - Alembic 使用 `public.alembic_version` 和事务级 advisory lock。
 - 正常应用启动不执行 DDL；baseline 通过 roll-forward 恢复。
 
@@ -153,6 +154,7 @@ Kubernetes 目标拓扑将 API、Migration Job、固定 Reviewer Pod 与 Publish
 - `DATABASE_URL` 指向 PostgreSQL Runtime role；Settings API 需要该变量，Demo 使用显式内存 adapter；
 - Provider Credential API 还需要 `BOOTSTRAP_USER_ID` 和可用 KEK；缺失时返回 503；
 - `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
+- `RETENTION_DATABASE_URL` 只用于 Audit purge，不注入普通 Reviewer；
 - PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
 - `WORK_ROOT` 可写且不在仓库内；
 - Worker 数量不超过 2；

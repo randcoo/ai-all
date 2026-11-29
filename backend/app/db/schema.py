@@ -203,6 +203,22 @@ audit_events = Table(
     schema="platform",
 )
 
+audit_exports = Table(
+    "audit_exports", metadata, primary_key(),
+    Column("workspace_id", Uuid, ForeignKey("platform.workspaces.id", ondelete="CASCADE")),
+    Column("requested_by", Uuid, ForeignKey("platform.users.id", ondelete="SET NULL")),
+    Column("status", Text, nullable=False, server_default="pending"),
+    json_column("filters", nullable=False),
+    Column("row_count", Integer, nullable=False, server_default="0"),
+    Column("content", Text),
+    Column("error", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=utc_now),
+    Column("completed_at", DateTime(timezone=True)),
+    CheckConstraint("status IN ('pending', 'completed', 'failed')", name="status_valid"),
+    CheckConstraint("row_count >= 0", name="row_count_non_negative"),
+    schema="platform",
+)
+
 provider_catalog = Table(
     "provider_catalog", metadata,
     Column("code", Text, primary_key=True),
@@ -981,6 +997,9 @@ Index("ix_platform_audit_actor_created", audit_events.c.actor_user_id, audit_eve
 Index("ix_platform_audit_action_created", audit_events.c.action, audit_events.c.created_at.desc())
 Index("ix_platform_audit_target_created", audit_events.c.target_type, audit_events.c.target_id, audit_events.c.created_at.desc())
 Index("ix_platform_audit_security", audit_events.c.created_at.desc(), postgresql_where=text("security_class = 'security'"))
+Index("ix_platform_audit_exports_workspace_created", audit_exports.c.workspace_id, audit_exports.c.created_at.desc(), audit_exports.c.id.desc())
+Index("ix_platform_audit_exports_status_created", audit_exports.c.status, audit_exports.c.created_at.desc())
+Index("ix_audit_exports_requested_by_fk", audit_exports.c.requested_by)
 
 Index("uq_integrations_credential_active", provider_credentials.c.user_id, provider_credentials.c.provider_code, unique=True, postgresql_where=text("status = 'active'"))
 Index("ix_integrations_workspace_github_primary", workspace_github_installations.c.workspace_id, unique=True, postgresql_where=text("is_primary = true"))

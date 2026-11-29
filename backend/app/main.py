@@ -10,6 +10,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.core.config import API_KEY, CORS_ORIGINS, GITHUB_POLL_ENABLED, WORKER_ENABLED
+from app.modules.audit.errors import AuditError
+from app.modules.audit.router import audit_error_handler
 from app.modules.agent_runner.db import (
     init_db,
     recover_interrupted_publications,
@@ -83,6 +85,9 @@ def request_validation_error_handler(_: Request, _exc: RequestValidationError) -
         },
         media_type="application/problem+json",
     )
+
+
+app.add_exception_handler(AuditError, audit_error_handler)
 
 
 @app.exception_handler(SettingsError)

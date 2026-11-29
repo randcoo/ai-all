@@ -24,7 +24,7 @@ EXPECTED_ISSUES = {
     "correctness", "security", "tests", "error_handling", "performance",
     "maintainability", "documentation", "other",
 }
-EXPECTED_REVISION = "0004_review_synthesis_integrity"
+EXPECTED_REVISION = "0005_audit_exports"
 
 
 class BaselineVerificationError(RuntimeError):
@@ -92,6 +92,10 @@ def verify_baseline(connection: Connection) -> dict:
         "runtime audit DELETE": ("nexa_runtime", "platform.audit_events", "DELETE", False),
         "retention audit DELETE": ("nexa_audit_retention", "platform.audit_events", "DELETE", True),
         "retention audit UPDATE": ("nexa_audit_retention", "platform.audit_events", "UPDATE", False),
+        "runtime audit export INSERT": ("nexa_runtime", "platform.audit_exports", "INSERT", True),
+        "runtime audit export SELECT": ("nexa_runtime", "platform.audit_exports", "SELECT", True),
+        "runtime audit export DELETE": ("nexa_runtime", "platform.audit_exports", "DELETE", False),
+        "retention audit export DELETE": ("nexa_audit_retention", "platform.audit_exports", "DELETE", False),
     }
     privileges: dict[str, bool] = {}
     for label, (role, target, privilege, expected) in privilege_checks.items():

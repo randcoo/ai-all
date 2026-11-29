@@ -160,6 +160,17 @@ Worker 状态测试注入假线程对象，覆盖 alive、idle、busy 和 stoppe
 - 自建 PR 回退 COMMENT；
 - 重复 Request changes 不重复提交。
 
+### Audit
+
+- cursor 页按 `(created_at, id)` 稳定继续，组合过滤不重复、不漏行；
+- 非法 cursor 返回 `audit.cursor_invalid` problem+json；
+- 响应和 CSV 不包含 Secret 字段、token 或 private-key 值；
+- CSV 公式单元格被中和；
+- 导出最多 5,000 行，metadata 与 download 内容一致；
+- standard/security 按不同保留天数清理，每类不超过 batch cap；
+- Runtime 不能 DELETE Audit Events，Retention 缺失时 purge 返回 503；
+- 清理后写入包含 class、cutoff、deleted_count 的 `audit.purged` 事件。
+
 ## 6. 手动冒烟测试
 
 自动化测试不能替代真实环境验证。真实流程至少检查：
@@ -173,7 +184,7 @@ Worker 状态测试注入假线程对象，覆盖 alive、idle、busy 和 stoppe
 7. 未批准时 GitHub 评论为 0；
 8. 批准并发布后 Comment ID/URL 回写；
 9. 自建 PR Request changes 显示回退提示；
-10. 容器重启后 SQLite 数据保留。
+10. 容器重启后 PostgreSQL Audit 与 Review 数据保留。
 
 ## 7. 新增测试的要求
 

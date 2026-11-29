@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.modules.audit.router import router as audit_router
 from app.modules.agent_runner.final_finding_publication_router import router as final_finding_publication_router
 from app.modules.agent_runner.model_profile_router import router as model_profile_router
 from app.modules.agent_runner.prompt_template_router import router as prompt_template_router
@@ -13,6 +14,7 @@ from app.modules.provider_credentials.router import router as provider_credentia
 from app.modules.settings.router import router as settings_router
 
 api_router = APIRouter()
+api_router.include_router(audit_router)
 api_router.include_router(agent_runner_router)
 api_router.include_router(final_finding_publication_router)
 api_router.include_router(synthesis_router)
