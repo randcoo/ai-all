@@ -25,7 +25,7 @@
 - [x] 4.1 Add Vitest/Testing Library tests for editors, scopes, errors, conflicts, flags, snapshots, and navigation.
 - [x] 4.2 Add Playwright coverage for the Settings golden path and narrow viewport; verify against live backend.
 - [x] 4.3 Run frontend tests, TypeScript build, backend regression, OpenSpec strict, link/fence/secret checks, and record evidence.
-- [ ] 4.4 Archive, commit, and push `origin/main`.
+- [x] 4.4 Archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 

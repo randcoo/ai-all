@@ -30,4 +30,5 @@
 - Updated README, AGENTS, Runbook, backend configuration, and Docker build arguments for PostgreSQL Runtime, Settings hash routes, and required `VITE_WORKSPACE_ID`.
 - Documentation link/fence/Secret check: 144 tracked/new Markdown files passed after archive.
 - Archived as `2026-11-29-settings-console`; all 14 canonical specs passed strict validation.
+- Implementation committed as `a598759` and pushed to `origin/main`; delivery task closed in the follow-up commit.
 - Follow-up: enforce master Review/Synthesis flags in PostgreSQL execution APIs/Workers and add a multi-Workspace directory/selector API.
