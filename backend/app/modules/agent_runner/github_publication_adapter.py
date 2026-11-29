@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import re
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.db import schema as domain
+from app.modules.agent_runner.publication_contracts import PublicationError
+from app.modules.github_app.errors import GitHubAppError
+from app.modules.github_app.validation import validate_host
+
+
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_MAX_RESPONSE_BYTES = 2_000_000
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class UrllibGitHubClient:
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        token: str,
+        payload: dict[str, Any] | None = None,
+    ) -> tuple[int, Any]:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+        request = Request(
+            url,
+            data=body,
+            method=method,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": "nexa-final-finding-publisher",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        try:
+            with build_opener(_NoRedirect).open(request, timeout=30) as response:
+                raw = response.read(_MAX_RESPONSE_BYTES + 1)
+                status = response.status
+        except HTTPError as exc:
+            return exc.code, {}
+        except URLError as exc:
+            raise PublicationError(
+                502,
+                "github.transport_failed",
+                "GitHub transport failed",
+                transient=True,
+            ) from exc
+        if len(raw) > _MAX_RESPONSE_BYTES:
+            raise PublicationError(502, "github.response_too_large", "GitHub response was too large")
+        if not raw:
+            return status, {}
+        try:
+            return status, json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid JSON") from exc
+
+
+@dataclass(frozen=True)
+class _Target:
+    host: str
+    repository: str
+    token: str = field(repr=False)
+
+
+class GhesPublicationAdapter:
+    def __init__(
+        self,
+        engine: Engine,
+        app_service: Any,
+        secret_resolver: Any,
+        http_client: Any,
+    ) -> None:
+        self.engine = engine
+        self.app_service = app_service
+        self.secret_resolver = secret_resolver
+        self.http_client = http_client
+
+    def _target(self, repository_id: str) -> _Target:
+        try:
+            with self.engine.connect() as connection:
+                row = connection.execute(
+                    select(
+                        domain.repositories.c.workspace_id,
+                        domain.repositories.c.enterprise_instance_id,
+                        domain.repositories.c.full_name,
+                        domain.repositories.c.access_mode,
+                        domain.repositories.c.installation_id,
+                        domain.repositories.c.service_account_connection_id,
+                        domain.github_enterprise_instances.c.host,
+                    )
+                    .select_from(domain.repositories)
+                    .join(
+                        domain.github_enterprise_instances,
+                        domain.github_enterprise_instances.c.id == domain.repositories.c.enterprise_instance_id,
+                    )
+                    .where(
+                        domain.repositories.c.id == repository_id,
+                        domain.repositories.c.enabled.is_(True),
+                        domain.repositories.c.deleted_at.is_(None),
+                    )
+                ).mappings().first()
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
+        if row is None:
+            raise PublicationError(404, "publication.repository_not_found", "Repository not found")
+        try:
+            host = validate_host(row["host"])
+        except GitHubAppError as exc:
+            raise PublicationError(exc.status, exc.code, exc.detail) from exc
+        if row["access_mode"] == "github_app":
+            binding = self._active_binding(row["workspace_id"], row["installation_id"])
+            if binding is None:
+                raise PublicationError(409, "publication.binding_inactive", "Workspace Installation binding is not active")
+            try:
+                token = self.app_service.issue_token(row["installation_id"])["token"]
+            except GitHubAppError as exc:
+                raise PublicationError(
+                    exc.status,
+                    exc.code,
+                    "GitHub Installation token is unavailable",
+                    transient=exc.status == 429 or exc.status >= 500,
+                ) from exc
+        elif row["access_mode"] == "service_account_pat":
+            account = self._active_service_account(
+                row["workspace_id"],
+                row["enterprise_instance_id"],
+                row["service_account_connection_id"],
+            )
+            if account is None:
+                raise PublicationError(409, "publication.service_account_inactive", "Service Account is not active")
+            try:
+                token = self.secret_resolver.resolve(account["token_secret_ref"])
+            except GitHubAppError as exc:
+                raise PublicationError(exc.status, exc.code, "Service Account Secret is unavailable") from exc
+            if isinstance(token, bytes):
+                token = token.decode("utf-8")
+        else:
+            raise PublicationError(403, "publication.read_only", "Repository access mode cannot publish")
+        if not isinstance(token, str) or not token:
+            raise PublicationError(503, "publication.token_unavailable", "GitHub token is unavailable")
+        return _Target(host=host, repository=row["full_name"], token=token)
+
+    def _active_binding(self, workspace_id, installation_id) -> bool:
+        with self.engine.connect() as connection:
+            return connection.execute(
+                select(domain.workspace_github_installations.c.workspace_id).where(
+                    domain.workspace_github_installations.c.workspace_id == workspace_id,
+                    domain.workspace_github_installations.c.installation_id == installation_id,
+                    domain.workspace_github_installations.c.is_primary.is_(True),
+                    domain.workspace_github_installations.c.status == "active",
+                )
+            ).first() is not None
+
+    def _active_service_account(self, workspace_id, enterprise_id, connection_id):
+        with self.engine.connect() as connection:
+            return connection.execute(
+                select(domain.github_service_account_connections.c.token_secret_ref).where(
+                    domain.github_service_account_connections.c.id == connection_id,
+                    domain.github_service_account_connections.c.workspace_id == workspace_id,
+                    domain.github_service_account_connections.c.enterprise_instance_id == enterprise_id,
+                    domain.github_service_account_connections.c.access_mode == "service_account_pat",
+                    domain.github_service_account_connections.c.status == "active",
+                )
+            ).mappings().first()
+
+    def _request(
+        self,
+        target: _Target,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+    ) -> Any:
+        url = f"https://{target.host}/api/v3/{path.lstrip('/')}"
+        try:
+            status, data = self.http_client.request(
+                method,
+                url,
+                token=target.token,
+                payload=payload,
+            )
+        except PublicationError:
+            raise
+        except Exception as exc:
+            raise PublicationError(
+                502,
+                "github.transport_failed",
+                "GitHub transport failed",
+                transient=True,
+            ) from exc
+        if status >= 400:
+            if status in {401, 403}:
+                raise PublicationError(403, "github.auth_failed", "GitHub authentication failed")
+            if status == 404:
+                raise PublicationError(404, "github.not_found", "GitHub resource was not found")
+            if status in {409, 422}:
+                raise PublicationError(409, "github.rejected", "GitHub rejected the publication request")
+            if status == 429:
+                raise PublicationError(429, "github.rate_limited", "GitHub rate limit reached", transient=True)
+            raise PublicationError(502, "github.upstream_failure", "GitHub upstream failure", transient=True)
+        return data
+
+    @staticmethod
+    def _repository_path(target: _Target) -> str:
+        return f"repos/{quote(target.repository, safe='/')}"
+
+    def get_pull_request(self, repository_id: str, pr_number: int) -> dict[str, Any]:
+        target = self._target(repository_id)
+        data = self._request(target, "GET", f"{self._repository_path(target)}/pulls/{pr_number}")
+        try:
+            head_sha = data["head"]["sha"]
+            author = data["user"]["login"]
+        except (KeyError, TypeError) as exc:
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid PR data") from exc
+        if not isinstance(head_sha, str) or not _SHA.fullmatch(head_sha) or not isinstance(author, str):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid PR data")
+        return {"head_sha": head_sha, "author": author}
+
+    def get_authenticated_user(self, repository_id: str) -> str:
+        target = self._target(repository_id)
+        data = self._request(target, "GET", "user")
+        try:
+            login = data["login"]
+        except (KeyError, TypeError) as exc:
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid user data") from exc
+        if not isinstance(login, str) or not login:
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid user data")
+        return login
+
+    def find_comment_by_marker(self, repository_id: str, pr_number: int, marker: str) -> dict[str, Any] | None:
+        target = self._target(repository_id)
+        for page in range(1, 11):
+            data = self._request(
+                target,
+                "GET",
+                f"{self._repository_path(target)}/pulls/{pr_number}/comments?per_page=100&page={page}",
+            )
+            if not isinstance(data, list):
+                raise PublicationError(502, "github.invalid_response", "GitHub returned invalid comment data")
+            for comment in data:
+                if isinstance(comment, dict) and marker in (comment.get("body") or ""):
+                    return {"id": comment.get("id"), "html_url": comment.get("html_url")}
+            if len(data) < 100:
+                break
+        return None
+
+    def create_inline_comment(
+        self,
+        repository_id: str,
+        pr_number: int,
+        commit_id: str,
+        path: str,
+        line: int,
+        side: str,
+        body: str,
+    ) -> dict[str, Any]:
+        target = self._target(repository_id)
+        data = self._request(
+            target,
+            "POST",
+            f"{self._repository_path(target)}/pulls/{pr_number}/comments",
+            {
+                "body": body,
+                "commit_id": commit_id,
+                "path": path,
+                "line": line,
+                "side": side,
+            },
+        )
+        return self._publication_result(data, "comment")
+
+    def create_review(
+        self,
+        repository_id: str,
+        pr_number: int,
+        commit_id: str,
+        body: str,
+        event: str,
+    ) -> dict[str, Any]:
+        if event not in {"REQUEST_CHANGES", "COMMENT"}:
+            raise PublicationError(400, "publication.event_invalid", "Review event is invalid")
+        target = self._target(repository_id)
+        data = self._request(
+            target,
+            "POST",
+            f"{self._repository_path(target)}/pulls/{pr_number}/reviews",
+            {"body": body, "commit_id": commit_id, "event": event},
+        )
+        return self._publication_result(data, "review")
+
+    @staticmethod
+    def _publication_result(data: Any, kind: str) -> dict[str, Any]:
+        if not isinstance(data, dict) or not data.get("id") or not data.get("html_url"):
+            raise PublicationError(502, "github.invalid_response", f"GitHub returned invalid {kind} data")
+        return {"id": data["id"], "html_url": data["html_url"]}

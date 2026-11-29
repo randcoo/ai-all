@@ -1,0 +1,207 @@
+from concurrent.futures import ThreadPoolExecutor
+import json
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, delete, text
+
+from app.db import schema as domain
+from app.modules.agent_runner.final_findings import FinalFindingService
+from app.modules.agent_runner.final_finding_publication import (
+    FinalFindingPublicationService,
+    PublicationError,
+)
+from app.modules.agent_runner.publication_contracts import final_finding_publication_marker
+from test_review_synthesis import FakeAdapter, _engine, _setup_synthesis
+
+
+class FakeGitHubAdapter:
+    def __init__(self):
+        self.calls = []
+        self.comment = {"id": 100, "html_url": "https://ghes.example/comment/100"}
+        self.review = {"id": 200, "html_url": "https://ghes.example/review/200"}
+        self.existing_comment = None
+        self.head_sha = None
+        self.author = "author"
+        self.create_error = None
+
+    def get_pull_request(self, repository_id, pr_number):
+        self.calls.append(("get_pull_request", repository_id, pr_number))
+        return {"head_sha": self.head_sha, "author": self.author}
+
+    def get_authenticated_user(self, repository_id):
+        self.calls.append(("get_authenticated_user", repository_id))
+        return "bot"
+
+    def find_comment_by_marker(self, repository_id, pr_number, marker):
+        self.calls.append(("find_comment_by_marker", repository_id, pr_number, marker))
+        return self.existing_comment
+
+    def create_inline_comment(self, repository_id, pr_number, commit_id, path, line, side, body):
+        self.calls.append(("create_inline_comment", repository_id, pr_number, commit_id, path, line, side, body))
+        if self.create_error is not None:
+            raise self.create_error
+        return self.comment
+
+    def create_review(self, repository_id, pr_number, commit_id, body, event):
+        self.calls.append(("create_review", repository_id, pr_number, commit_id, body, event))
+        return self.review
+
+
+@pytest.fixture(autouse=True)
+def clean_publication_state(migrated_database):
+    engine = _engine(migrated_database)
+
+    def clean():
+        with engine.begin() as connection:
+            connection.execute(delete(domain.finding_publication_attempts))
+            connection.execute(delete(domain.review_synthesis_decisions))
+            connection.execute(delete(domain.findings))
+            connection.execute(delete(domain.review_task_attempts))
+            connection.execute(text('UPDATE integrations.worker_instances SET current_task_id = NULL'))
+            connection.execute(delete(domain.review_tasks))
+            connection.execute(delete(domain.review_jobs))
+            connection.execute(delete(domain.review_plan_items))
+            connection.execute(delete(domain.review_plans))
+            connection.execute(delete(domain.worker_instances))
+            connection.execute(delete(domain.provider_credentials))
+
+    clean()
+    yield
+    clean()
+    engine.dispose()
+
+
+def _approved_finding(engine, tmp_path):
+    synthesis_adapter = FakeAdapter({})
+    synthesis, queue, credentials, ids, job, worker, repository, raw_id, final_id = _setup_synthesis(
+        engine, tmp_path, synthesis_adapter,
+    )
+    synthesis.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
+    findings = FinalFindingService(engine)
+    current = findings.get(final_id)
+    findings.decide(final_id, ids['user'], 'approved', 'Confirmed', current['etag'])
+    github = FakeGitHubAdapter()
+    github.head_sha = job['head_sha']
+    publisher = FinalFindingPublicationService(engine, github)
+    return publisher, github, findings, ids, job, final_id
+
+
+def test_pending_finding_is_not_published(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE agent_runner.findings SET status = 'pending' WHERE id = :id"), {'id': final_id})
+    with pytest.raises(PublicationError) as caught:
+        publisher.publish(final_id, ids['user'], 'en')
+    assert caught.value.code == 'publication.not_approved'
+    assert github.calls == []
+    engine.dispose()
+
+
+def test_published_finding_is_idempotent(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    publisher.publish(final_id, ids['user'], 'en')
+    call_count = len(github.calls)
+    result = publisher.publish(final_id, ids['user'], 'en')
+    assert result['already_published'] is True
+    assert len(github.calls) == call_count
+    with engine.connect() as connection:
+        assert connection.execute(text('SELECT count(*) FROM agent_runner.finding_publication_attempts')).scalar() == 1
+    engine.dispose()
+
+
+def test_marker_preflight_recovers_existing_comment(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    github.existing_comment = {'id': 101, 'html_url': 'https://ghes.example/comment/101'}
+    result = publisher.publish(final_id, ids['user'], 'en')
+    assert result['github_comment_id'] == 101
+    assert not any(call[0] == 'create_inline_comment' for call in github.calls)
+    engine.dispose()
+
+
+def test_failed_publication_can_be_retried_with_new_attempt(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    github.create_error = PublicationError(429, 'github.rate_limited', 'Rate limited', transient=True)
+    with pytest.raises(PublicationError):
+        publisher.publish(final_id, ids['user'], 'en')
+    assert findings.get(final_id)['status'] == 'failed'
+    github.create_error = None
+    result = publisher.retry_failed(job['id'], ids['user'], 'en')
+    assert result['retried'] == 1
+    assert findings.get(final_id)['status'] == 'published'
+    attempts = publisher.status(final_id)['attempts']
+    assert [attempt['attempt_number'] for attempt in attempts] == [2, 1]
+    assert attempts[0]['status'] == 'succeeded' and attempts[1]['status'] == 'failed'
+    engine.dispose()
+
+
+def test_head_mismatch_fails_without_posting(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    github.head_sha = 'b' * 40
+    with pytest.raises(PublicationError) as caught:
+        publisher.publish(final_id, ids['user'], 'en')
+    assert caught.value.code == 'publication.head_mismatch'
+    assert not any(call[0] == 'create_inline_comment' for call in github.calls)
+    assert findings.get(final_id)['publish_error'] == 'publication.head_mismatch'
+    engine.dispose()
+
+
+def test_concurrent_publish_creates_one_attempt(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(publisher.publish, final_id, ids['user'], 'en') for _ in range(2)]
+        outcomes = []
+        for future in futures:
+            try:
+                outcomes.append(future.result(timeout=5))
+            except PublicationError as exc:
+                outcomes.append(exc)
+    assert sum(isinstance(outcome, dict) and outcome.get('status') == 'published' for outcome in outcomes) == 1
+    assert sum(isinstance(outcome, PublicationError) for outcome in outcomes) == 1
+    assert sum(call[0] == 'create_inline_comment' for call in github.calls) == 1
+    with engine.connect() as connection:
+        assert connection.execute(text('SELECT count(*) FROM agent_runner.finding_publication_attempts')).scalar() == 1
+    engine.dispose()
+
+
+def test_self_authored_request_changes_falls_back_once(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    current = findings.get(final_id)
+    findings.decide(final_id, ids['user'], 'request_changes', 'Fix this', current['etag'])
+    github.author = 'bot'
+    result = publisher.request_changes(job['id'], ids['user'], 'en')
+    assert result['event'] == 'COMMENT'
+    assert result['fallback'] == 'self_authored_comment'
+    duplicate = publisher.request_changes(job['id'], ids['user'], 'en')
+    assert duplicate['already_requested'] is True
+    assert sum(call[0] == 'create_review' for call in github.calls) == 1
+    engine.dispose()
+
+
+def test_approved_finding_is_claimed_and_published_with_attempt(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    result = publisher.publish(final_id, ids['user'], 'en')
+    assert result['status'] == 'published'
+    assert result['github_comment_id'] == 100
+    assert result['attempt_number'] == 1
+    create = next(call for call in github.calls if call[0] == 'create_inline_comment')
+    assert create[3] == job['head_sha']
+    assert create[4:7] == ('a.py', 1, 'RIGHT')
+    assert 'a.py' not in create[7]
+    marker = final_finding_publication_marker(final_id, job['head_sha'], 'en')
+    assert marker in create[7]
+    with engine.connect() as connection:
+        attempt = connection.execute(text('SELECT status, language, github_comment_id FROM agent_runner.finding_publication_attempts')).one()
+        audit = connection.execute(text("SELECT metadata::text FROM platform.audit_events WHERE action = 'final_finding.published' AND target_id = :id"), {'id': final_id}).scalar_one()
+    assert attempt[0] == 'succeeded' and attempt[1] == 'en' and attempt[2] == 100
+    assert 'github_comment_id' in audit
+    assert 'token' not in audit
+    engine.dispose()

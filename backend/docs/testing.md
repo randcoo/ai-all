@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**257**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis 和 Final Finding 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**278**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis、Final Finding Review 和 PostgreSQL Publication 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -78,6 +78,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | Review Task Queue | `tests/postgresql/test_review_queue*.py`、`test_review_queue_api.py` | Plan/Job/Task 快照、SKIP LOCKED、并发 Claim、busy Worker、Heartbeat、Reaper、重试、父状态、API |
 | Provider Execution | `test_provider_adapters.py`、`test_provider_execution_api.py`、`tests/postgresql/test_provider_execution.py` | 固定 argv、精确 Credential、Home 清理、路径/符号链接、Heartbeat、结构化 Finding、原子回滚、超时分类、审计脱敏、Worker API |
 | Review Synthesis / Final Finding | `test_synthesis_contracts.py`、`test_synthesis_api.py`、`tests/postgresql/test_synthesis_migration.py`、`tests/postgresql/test_review_synthesis.py` | 0004 迁移、canonical hash、冲突聚簇、确定性跨引用、强模型隔离、repair/retry、原子回滚、manual fallback、ETag、人工决策、terminal 保护、无 GitHub 副作用 |
+| PostgreSQL Publication | `test_publication_contracts.py`、`test_final_finding_publication_api.py`、`tests/postgresql/test_github_publication_adapter.py`、`tests/postgresql/test_final_finding_publication.py` | marker/渲染、GHES App/PAT、approved Claim、Attempt、并发、幂等恢复、Head 校验、失败重试、Request changes 自建回退、审计脱敏 |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |

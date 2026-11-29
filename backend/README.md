@@ -87,6 +87,10 @@ backend/
 │       │   ├── synthesis_service.py       强模型聚合、修复、重试与回滚
 │       │   ├── synthesis_router.py        Synthesis/Final Finding HTTP API
 │       │   ├── final_findings.py          ETag、人工决策与 manual 来源链
+│       │   ├── publication_contracts.py   marker、多语言渲染与发布错误
+│       │   ├── final_finding_publication.py PostgreSQL 原子发布与 Request changes
+│       │   ├── final_finding_publication_router.py 发布 HTTP API
+│       │   ├── github_publication_adapter.py GHES App/PAT REST 发布适配器
 │       │   ├── skill_bundles.py          Manifest、本地源验证、版本与快照
 │       │   ├── skill_bundle_router.py    Skill Bundle HTTP API
 │       │   └── publication.py            人工批准后的发布编排
@@ -210,6 +214,12 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 控制台在 required Tasks 完成后构建不可变 Synthesis 输入：PR 元数据、完整 diff、Task/raw Finding、指纹冲突聚簇和固定 Head 的源码 excerpts。强模型按精确 Credential、Model Profile 与 published Prompt 执行，输出经过确定性跨引用校验，允许一次 repair 和三次 transient Provider attempts；Final Findings、source decisions、Run 与 Job 状态在同一事务提交。
 
 失败后保留 raw Findings，并可由人工启用 manual Synthesis。Final Finding API 提供来源链、ETag 编辑、approved/rejected/request_changes 决策和 terminal 保护；任何状态都不会自动调用 GitHub，后续发布仍必须先人工批准。
+
+### 15. PostgreSQL Final Finding 发布
+
+`/api/agent-runner/v1` 的 PostgreSQL 发布路由只 Claim `approved` 或显式重试的 `failed` Final Findings，使用行锁、`publishing` 状态和 durable Attempt。GHES REST 适配器从 Workspace primary App Installation 或显式 Service Account 获取身份，固定校验 PR Head、path、line、side，并用 Finding ID + Head SHA + language marker 防止重复 inline comment。
+
+发布支持英文、中文、韩文、单条 approve-and-publish、batch、retry-failed 和状态查询。Request changes 聚合 `changes_requested` Findings；自建 PR 自动回退为 `COMMENT` Review。真实发布仍要求配置 GHES App/PAT 与 Secret resolver，默认生产依赖不可用时失败关闭，不以 mock 冒充真实验收。
 
 ## 文档导航
 

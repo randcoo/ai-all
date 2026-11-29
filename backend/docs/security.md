@@ -122,6 +122,16 @@ Prompt 明确要求：
 - Manual Synthesis 只把 Job 标记为人工模式，不修改 raw Task Findings，也不把模型输出伪装成已确认结论。
 - Final Finding 编辑/决策要求 `If-Match`；批准必须包含中韩翻译，terminal 状态不可修改，任何置信度或 manual 模式都不能绕过人工发布门禁。
 
+### 4.7 Final Finding 发布边界
+
+- 只有 `approved` 或显式重试的 `failed` Final Finding 可 Claim；Claim 使用行锁、`publishing` 状态和 durable Attempt，Pending Finding 不会触发 GitHub 请求。
+- GitHub 身份来自 Workspace primary App Installation 或显式 Service Account；App token 失败不会静默切换 PAT，read-only Repository 不能发布。
+- GHES REST 请求固定使用 `https://{host}/api/v3`，拒绝重定向，限制响应大小，不把 token 写入 URL、日志、Audit 或错误响应。
+- 发布前校验实时 PR Head 与 Job Head 一致，并使用 Finding ID + Head SHA + language 的确定性 marker 做重复评论恢复。
+- inline 评论固定使用 PR Head、path、line、RIGHT/LEFT；多语言缺失时失败关闭，不静默回退英文。
+- Attempt、Finding、Job review 状态与 Audit 原子更新；GitHub 原始响应和 stderr 不作为错误持久化。
+- Request changes 只聚合 `changes_requested` Findings；自建 PR 使用 `COMMENT` 回退，Review ID/URL 防止重复提交。
+
 ## 5. 子进程凭据隔离
 
 | 子进程 | 保留 | 移除 |

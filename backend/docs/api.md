@@ -571,3 +571,28 @@ Synthesis 请求：
 仓库必须位于 `WORK_ROOT` 内且 Head SHA 与 Job 一致。编辑与决策请求必须带 `If-Match: "<etag>"`；响应同时返回 `ETag` Header。编辑会重置为 `pending` 并清除旧翻译；批准必须包含完整 `zh` 和 `ko` 翻译。`publishing`/`published` 等 terminal 状态不可编辑。
 
 Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记录配置引用、输入/输出哈希、重试/修复次数、耗时和脱敏错误码，不返回 Credential Secret、完整 Prompt 或原始 Provider stderr。所有接口均不自动发布 GitHub。
+
+## 20. PostgreSQL Final Finding 发布 API
+
+以下路由只操作 PostgreSQL `agent_runner.findings`，与旧 SQLite demo 发布路由分开。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/final-findings/{finding_id}/publish` | 发布 approved/failed Finding |
+| `POST` | `/final-findings/{finding_id}/approve-and-publish` | 人工批准并发布 |
+| `GET` | `/final-findings/{finding_id}/publication` | Finding 与 Attempt 状态 |
+| `POST` | `/review-jobs/{job_id}/publish` | 批量发布 approved Findings |
+| `POST` | `/review-jobs/{job_id}/retry-failed` | 重试 failed Findings |
+| `POST` | `/review-jobs/{job_id}/request-changes` | 聚合提交 Request changes |
+
+发布请求：
+
+```json
+{"language":"en"}
+```
+
+`language` 支持 `en`、`zh`、`ko`，默认 `en`。只有 approved Finding 可首次发布；failed Finding 只能通过显式 retry 再 Claim。每次 Claim 创建新 Attempt，成功写入 GitHub comment ID/URL，失败只写脱敏错误码。
+
+发布前会校验实时 PR Head 与 Job Head 一致，并使用确定性 marker 检查已有 inline comment。`zh`/`ko` 翻译缺失时返回 409，不静默回退英文。Request changes 只处理 `changes_requested` Findings；自建 PR 返回 `event=COMMENT` 与 `fallback=self_authored_comment`。
+
+GHES 身份来自 Workspace primary App Installation 或显式 Service Account。真实发布需要配置 GitHub client 与 Secret resolver；默认不可用时返回 503，不会回退到公共 GitHub CLI 登录态。
