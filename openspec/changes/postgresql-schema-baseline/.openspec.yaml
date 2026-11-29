@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Create an implementation-ready, verifiable PostgreSQL foundation without
+  SQLite import or runtime schema mutation.
