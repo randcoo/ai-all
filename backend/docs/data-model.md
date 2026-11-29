@@ -243,6 +243,8 @@ PostgreSQL baseline 由 `backend/alembic/versions/0001_baseline.py` 定义，使
 
 执行 `alembic upgrade head` 后运行 `python -m app.db.verify --json`。verifier 检查 schema、表、ENUM、索引、种子、revision 和角色权限；应用启动不得执行 DDL。
 
+修正迁移 `0002_prompt_lifecycle` 允许 Prompt Template 从 published 过渡到 archived 时同步 manifest status，同时继续禁止内容、version、checksum 或 template 关系变更。
+
 ## 9. 运维注意
 
 - SQLite 文件必须放在持久化卷上。

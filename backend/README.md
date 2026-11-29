@@ -72,6 +72,8 @@ backend/
 │       │   ├── github.py                 gh CLI 与评论/Review 发布
 │       │   ├── model_profiles.py         Workspace Provider/model 配置
 │       │   ├── model_profile_router.py   Model Profile HTTP API
+│       │   ├── prompt_templates.py       Manifest、版本、变量与快照
+│       │   ├── prompt_template_router.py Prompt Template HTTP API
 │       │   └── publication.py            人工批准后的发布编排
 │       ├── settings/
 │           ├── definitions.py            Setting / Feature Flag Registry
@@ -167,6 +169,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 8. Model Profiles
 
 `/api/agent-runner/v1/workspaces/{workspace_id}/model-profiles` 管理 Workspace 的 Qoder/Codex Model Profile。参数仅允许 temperature、max_turns、reasoning_effort 和 read-only tool policy；每个 Workspace+Provider 只能有一个默认 Profile。Profile 不嵌入 Credential，快照仅包含 model_profile_id、Provider、model_id 和已验证参数。
+
+### 9. Prompt Templates
+
+`/api/agent-runner/v1/workspaces/{workspace_id}/prompt-templates` 管理 JSON Manifest、draft/published/archived 版本、typed variables、canonical checksum 和 ETag。发布新版本会自动归档旧版本；Task snapshot 只接受 published version，并包含 manifest、checksum、resolved variables 和 rendered-content hash。
 
 ## 文档导航
 

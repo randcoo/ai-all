@@ -392,3 +392,39 @@ Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/model-profiles`。
 ```
 
 更新/删除/默认切换要求 `If-Match`；缺失返回 428，stale 返回 409。每个 Workspace+Provider 最多一个默认 Profile。响应和快照不包含 Provider Credential 或 Secret。
+
+## 14. Prompt Templates API
+
+Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/prompt-templates`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/` | 创建 Template 与 draft v1 |
+| `GET` | `/` | 列出 Templates |
+| `GET` | `/{template_id}` | 读取 Template metadata 与 ETag |
+| `DELETE` | `/{template_id}` | 软删除 |
+| `GET` | `/{template_id}/versions` | 列出版本 |
+| `POST` | `/{template_id}/versions` | 创建下一个 draft |
+| `GET/PATCH` | `/versions/{version_id}` | 读取/更新 draft |
+| `POST` | `/versions/{version_id}/publish` | 发布并归档旧 published 版本 |
+| `POST` | `/versions/{version_id}/archive` | 归档 published 版本 |
+| `POST` | `/versions/{version_id}/snapshot` | 绑定变量并生成 Task snapshot |
+
+Manifest 示例：
+
+```json
+{
+  "kind": "PromptTemplate",
+  "schema_version": 1,
+  "key": "review-default",
+  "version": 1,
+  "status": "draft",
+  "variables": {
+    "repository": {"type": "string", "required": true},
+    "pull_request_number": {"type": "integer", "required": true}
+  },
+  "content": "Review {{repository}} PR #{{pull_request_number}}."
+}
+```
+
+发布/归档/更新/删除要求 `If-Match`。published/archived 内容不可修改；snapshot 只接受 published version，返回 manifest、canonical checksum、resolved variables 和 rendered-content hash。修正迁移 `0002_prompt_lifecycle` 允许 status 生命周期变更但不放宽内容不可变性。
