@@ -68,3 +68,17 @@ The system SHALL expose authenticated Final Finding list/read/create/update/deci
 
 - **WHEN** a human approves or edits a Final Finding
 - **THEN** Audit identifies the actor and state transition but contains no Credential material
+
+### Requirement: Publication eligibility and state handoff
+
+The system SHALL keep Final Findings in human-review states until an authenticated publication action explicitly claims an `approved` finding. `publishing` and `published` SHALL remain terminal for editing and review decisions; `failed` SHALL preserve content and lineage for explicit retry.
+
+#### Scenario: Approved finding enters publication
+
+- **WHEN** a Final Finding is successfully claimed for publication
+- **THEN** its status becomes `publishing`, its version increments, and its content remains unchanged
+
+#### Scenario: Failed publication retry
+
+- **WHEN** an authorized caller retries a failed Final Finding
+- **THEN** the same approved content and source lineage are used and no re-approval is implied

@@ -23,7 +23,7 @@
 - [x] 4.1 Add authenticated publication, retry, status, and Request changes routes with language validation and RFC 9457 errors.
 - [x] 4.2 Add unit/PostgreSQL/API tests for approval gating, races, idempotency, translations, Head mismatch, adapter failures, retry, self-authored fallback, audit redaction, and no duplicate GitHub calls.
 - [x] 4.3 Update backend README/API/security/testing documentation and record live-integration blockers without mocking them as acceptance.
-- [ ] 4.4 Run full backend regression, OpenSpec strict validation, link/fence/secret checks, archive, commit, and push `origin/main`.
+- [x] 4.4 Run full backend regression, OpenSpec strict validation, link/fence/secret checks, archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 

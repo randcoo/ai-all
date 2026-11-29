@@ -33,4 +33,4 @@ Nexa now produces traceable Final Findings and records human approval, but the w
 - Requires a configured GHES App Installation or Service Account, repository registration, and real GitHub credentials for live acceptance.
 - No schema migration is expected unless implementation verifies a missing state/constraint; any gap will be covered by a tested migration.
 
-Primary references: [Final Finding review canonical spec](../../specs/agent-runner/final-finding-review/spec.md), [GitHub App routing canonical spec](../../specs/integrations/github-app-routing/spec.md), and the existing legacy publication module.
+Primary references: [Final Finding review canonical spec](../../../specs/agent-runner/final-finding-review/spec.md), [GitHub App routing canonical spec](../../../specs/integrations/github-app-routing/spec.md), and the existing legacy publication module.

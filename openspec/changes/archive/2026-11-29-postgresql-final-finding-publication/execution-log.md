@@ -32,3 +32,5 @@
 - Independent Standards/Spec reviews completed. Fixes include same-enterprise token binding, explicit retry-only failed transitions, case-insensitive self-authored fallback, translation preflight, storage error mapping, metadata-only status, complete Audit IDs/URLs, Finding/Job advisory locks, exact exhaustive marker lookup, and production RS256 GitHub App client plus `env://`/`file://` Secret resolver.
 - Live GHES publication remains externally blocked on a real App Installation or Service Account and valid Secret references; the production client is implemented and unit-tested, while fake adapters verify orchestration only.
 - Acceptance smoke: backend `/healthz` returned `{"status":"ok"}`, frontend returned HTTP 200, and live OpenAPI contains single/batch/retry/Request changes/recovery publication routes.
+- Change archived as `2026-11-29-postgresql-final-finding-publication`; all 13 canonical specs passed strict validation.
+- Post-archive link/fence/secret/whitespace check: 17 Markdown files passed.
