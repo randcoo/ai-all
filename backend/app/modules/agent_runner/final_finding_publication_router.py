@@ -106,6 +106,14 @@ def retry_failed_publications(
     return service.retry_failed(str(job_id), _actor(), payload.language)
 
 
+@router.post("/admin/final-finding-publications/recover")
+def recover_publications(
+    _: None = Depends(require_api_key),
+    service: FinalFindingPublicationService = Depends(get_publication_service),
+):
+    return service.recover_stale(_actor())
+
+
 @router.post("/review-jobs/{job_id}/request-changes")
 def request_changes(
     job_id: UUID,

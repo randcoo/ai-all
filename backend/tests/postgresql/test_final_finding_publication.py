@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
 from uuid import uuid4
@@ -21,6 +22,7 @@ class FakeGitHubAdapter:
         self.comment = {"id": 100, "html_url": "https://ghes.example/comment/100"}
         self.review = {"id": 200, "html_url": "https://ghes.example/review/200"}
         self.existing_comment = None
+        self.existing_review = None
         self.head_sha = None
         self.author = "author"
         self.create_error = None
@@ -36,6 +38,10 @@ class FakeGitHubAdapter:
     def find_comment_by_marker(self, repository_id, pr_number, marker):
         self.calls.append(("find_comment_by_marker", repository_id, pr_number, marker))
         return self.existing_comment
+
+    def find_review_by_marker(self, repository_id, pr_number, marker):
+        self.calls.append(("find_review_by_marker", repository_id, pr_number, marker))
+        return self.existing_review
 
     def create_inline_comment(self, repository_id, pr_number, commit_id, path, line, side, body):
         self.calls.append(("create_inline_comment", repository_id, pr_number, commit_id, path, line, side, body))
@@ -182,6 +188,48 @@ def test_self_authored_request_changes_falls_back_once(migrated_database, tmp_pa
     duplicate = publisher.request_changes(job['id'], ids['user'], 'en')
     assert duplicate['already_requested'] is True
     assert sum(call[0] == 'create_review' for call in github.calls) == 1
+    engine.dispose()
+
+
+def test_stale_publishing_attempt_is_recovered_and_retryable(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    stale = datetime.now(timezone.utc) - timedelta(minutes=10)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE agent_runner.findings SET status = 'publishing' WHERE id = :id"), {'id': final_id})
+        connection.execute(text('''
+            INSERT INTO agent_runner.finding_publication_attempts
+            (id, finding_id, attempt_number, status, language, metadata, started_at, created_at)
+            VALUES (:id, :finding_id, 1, 'running', 'en', '{}'::jsonb, :started_at, :started_at)
+        '''), {'id': uuid4(), 'finding_id': final_id, 'started_at': stale})
+    assert publisher.recover_stale(ids['user'], older_than_seconds=60)['recovered'] == 1
+    assert findings.get(final_id)['status'] == 'failed'
+    assert publisher.status(final_id)['attempts'][0]['error'] == 'publication.interrupted'
+    publisher.retry_failed(job['id'], ids['user'], 'en')
+    assert findings.get(final_id)['status'] == 'published'
+    assert publisher.status(final_id)['attempts'][0]['attempt_number'] == 2
+    engine.dispose()
+
+
+def test_request_changes_marker_recovers_lost_response(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    current = findings.get(final_id)
+    findings.decide(final_id, ids['user'], 'request_changes', 'Fix this', current['etag'])
+    github.existing_review = {'id': 201, 'html_url': 'https://ghes.example/review/201', 'event': 'COMMENT'}
+    result = publisher.request_changes(job['id'], ids['user'], 'en')
+    assert result['recovered'] is True
+    assert result['already_requested'] is True
+    assert not any(call[0] == 'create_review' for call in github.calls)
+    engine.dispose()
+
+
+def test_batch_publication_rejects_unknown_job(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher = FinalFindingPublicationService(engine, FakeGitHubAdapter())
+    with pytest.raises(PublicationError) as caught:
+        publisher.publish_batch(str(uuid4()), str(uuid4()), 'en')
+    assert caught.value.status == 404
     engine.dispose()
 
 

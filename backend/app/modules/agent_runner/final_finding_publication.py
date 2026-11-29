@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import json
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db import schema as domain
-from app.modules.agent_runner.final_findings import FinalFindingError, FinalFindingService
+from app.modules.agent_runner.final_findings import FinalFindingService
 from app.modules.agent_runner.github import (
     build_request_changes_body,
     build_self_authored_review_body,
@@ -30,7 +30,9 @@ def _jsonable(value: Any) -> Any:
         return [_jsonable(item) for item in value]
     if isinstance(value, datetime):
         return value.isoformat()
-    return str(value) if hasattr(value, "hex") and not isinstance(value, (str, bytes)) else value
+    if isinstance(value, (UUID, Decimal)):
+        return str(value)
+    return value
 
 
 class FinalFindingPublicationService:
@@ -309,6 +311,11 @@ class FinalFindingPublicationService:
             self.findings.decide(finding_id, actor, "approved", None, current["etag"])
         return self.publish(finding_id, actor, language)
 
+    def _require_job(self, job_id: str) -> None:
+        with self.engine.connect() as connection:
+            if connection.execute(select(domain.review_jobs.c.id).where(domain.review_jobs.c.id == job_id)).first() is None:
+                raise PublicationError(404, "publication.job_not_found", "Review Job not found")
+
     def publish_batch(
         self,
         job_id: str,
@@ -316,6 +323,7 @@ class FinalFindingPublicationService:
         language: PublicationLanguage = "en",
     ) -> dict[str, Any]:
         language = self._language(language)
+        self._require_job(job_id)
         with self.engine.connect() as connection:
             finding_ids = list(connection.execute(
                 select(domain.findings.c.id).where(
@@ -343,6 +351,7 @@ class FinalFindingPublicationService:
         language: PublicationLanguage = "en",
     ) -> dict[str, Any]:
         language = self._language(language)
+        self._require_job(job_id)
         with self.engine.connect() as connection:
             finding_ids = list(connection.execute(
                 select(domain.findings.c.id).where(
@@ -357,6 +366,57 @@ class FinalFindingPublicationService:
             except PublicationError as exc:
                 results.append({"id": str(finding_id), "status": "failed", "error_code": exc.code})
         return {"retried": len(finding_ids), "results": results}
+
+    def recover_stale(self, actor: str, *, older_than_seconds: int = 300) -> dict[str, Any]:
+        if older_than_seconds <= 0:
+            raise PublicationError(400, "publication.recovery_window_invalid", "Recovery window must be positive")
+        now = self._now()
+        cutoff = now - timedelta(seconds=older_than_seconds)
+        recovered = 0
+        with self.engine.begin() as connection:
+            rows = connection.execute(
+                select(
+                    domain.finding_publication_attempts.c.finding_id,
+                    domain.finding_publication_attempts.c.attempt_number,
+                    domain.findings.c.job_id,
+                    domain.review_jobs.c.workspace_id,
+                )
+                .select_from(domain.finding_publication_attempts)
+                .join(domain.findings, domain.findings.c.id == domain.finding_publication_attempts.c.finding_id)
+                .join(domain.review_jobs, domain.review_jobs.c.id == domain.findings.c.job_id)
+                .where(
+                    domain.finding_publication_attempts.c.status == "running",
+                    domain.finding_publication_attempts.c.started_at < cutoff,
+                    domain.findings.c.status == "publishing",
+                )
+                .with_for_update(skip_locked=True)
+            ).mappings().all()
+            for row in rows:
+                finding = connection.execute(
+                    select(domain.findings).where(domain.findings.c.id == row["finding_id"]).with_for_update()
+                ).mappings().one()
+                connection.execute(update(domain.finding_publication_attempts).where(
+                    domain.finding_publication_attempts.c.finding_id == row["finding_id"],
+                    domain.finding_publication_attempts.c.attempt_number == row["attempt_number"],
+                ).values(
+                    status="failed",
+                    error="publication.interrupted",
+                    finished_at=now,
+                ))
+                connection.execute(update(domain.findings).where(domain.findings.c.id == row["finding_id"]).values(
+                    status="failed",
+                    version=finding["version"] + 1,
+                    publish_error="publication.interrupted",
+                    updated_at=now,
+                ))
+                self._refresh_job(connection, row["job_id"], now)
+                self._audit(connection, actor, "final_finding.publication_recovered", str(row["finding_id"]), row["workspace_id"], {
+                    "attempt_number": row["attempt_number"],
+                    "job_id": str(row["job_id"]),
+                    "error_code": "publication.interrupted",
+                })
+                recovered += 1
+        return {"recovered": recovered}
 
     def status(self, finding_id: str) -> dict[str, Any]:
         finding = self.findings.get(finding_id)
@@ -409,6 +469,33 @@ class FinalFindingPublicationService:
                 pull_request = self.github.get_pull_request(repository_id, job["pr_number"])
                 if pull_request["head_sha"] != job["head_sha"]:
                     raise PublicationError(409, "publication.head_mismatch", "Live PR Head does not match the Review Job")
+                marker = f"<!-- nexa-agent-runner:request-changes:{job_id} -->"
+                existing = self.github.find_review_by_marker(repository_id, job["pr_number"], marker)
+                if existing is not None:
+                    event = existing.get("event") or "COMMENT"
+                    fallback = "self_authored_comment" if event == "COMMENT" else None
+                    connection.execute(update(domain.review_jobs).where(domain.review_jobs.c.id == job_id).values(
+                        request_changes_review_id=existing["id"],
+                        request_changes_review_url=existing["html_url"],
+                        request_changes_review_event=event,
+                        request_changes_review_fallback=fallback,
+                        review_status="changes_requested",
+                        updated_at=now,
+                    ))
+                    self._audit(connection, actor, "final_finding.request_changes_recovered", str(rows[0]["id"]), job["workspace_id"], {
+                        "job_id": job_id,
+                        "review_id": existing["id"],
+                        "event": event,
+                        "fallback": fallback,
+                        "language": language,
+                    })
+                    return {
+                        **existing,
+                        "event": event,
+                        "fallback": fallback,
+                        "already_requested": True,
+                        "recovered": True,
+                    }
                 viewer = self.github.get_authenticated_user(repository_id)
                 self_authored = viewer == pull_request["author"]
                 event = "COMMENT" if self_authored else "REQUEST_CHANGES"

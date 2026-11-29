@@ -584,6 +584,7 @@ Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记
 | `POST` | `/review-jobs/{job_id}/publish` | 批量发布 approved Findings |
 | `POST` | `/review-jobs/{job_id}/retry-failed` | 重试 failed Findings |
 | `POST` | `/review-jobs/{job_id}/request-changes` | 聚合提交 Request changes |
+| `POST` | `/admin/final-finding-publications/recover` | 回收超时 publishing Attempt |
 
 发布请求：
 

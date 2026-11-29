@@ -158,27 +158,33 @@ class GhesPublicationAdapter:
         return _Target(host=host, repository=row["full_name"], token=token)
 
     def _active_binding(self, workspace_id, installation_id) -> bool:
-        with self.engine.connect() as connection:
-            return connection.execute(
-                select(domain.workspace_github_installations.c.workspace_id).where(
-                    domain.workspace_github_installations.c.workspace_id == workspace_id,
-                    domain.workspace_github_installations.c.installation_id == installation_id,
-                    domain.workspace_github_installations.c.is_primary.is_(True),
-                    domain.workspace_github_installations.c.status == "active",
-                )
-            ).first() is not None
+        try:
+            with self.engine.connect() as connection:
+                return connection.execute(
+                    select(domain.workspace_github_installations.c.workspace_id).where(
+                        domain.workspace_github_installations.c.workspace_id == workspace_id,
+                        domain.workspace_github_installations.c.installation_id == installation_id,
+                        domain.workspace_github_installations.c.is_primary.is_(True),
+                        domain.workspace_github_installations.c.status == "active",
+                    )
+                ).first() is not None
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
 
     def _active_service_account(self, workspace_id, enterprise_id, connection_id):
-        with self.engine.connect() as connection:
-            return connection.execute(
-                select(domain.github_service_account_connections.c.token_secret_ref).where(
-                    domain.github_service_account_connections.c.id == connection_id,
-                    domain.github_service_account_connections.c.workspace_id == workspace_id,
-                    domain.github_service_account_connections.c.enterprise_instance_id == enterprise_id,
-                    domain.github_service_account_connections.c.access_mode == "service_account_pat",
-                    domain.github_service_account_connections.c.status == "active",
-                )
-            ).mappings().first()
+        try:
+            with self.engine.connect() as connection:
+                return connection.execute(
+                    select(domain.github_service_account_connections.c.token_secret_ref).where(
+                        domain.github_service_account_connections.c.id == connection_id,
+                        domain.github_service_account_connections.c.workspace_id == workspace_id,
+                        domain.github_service_account_connections.c.enterprise_instance_id == enterprise_id,
+                        domain.github_service_account_connections.c.access_mode == "service_account_pat",
+                        domain.github_service_account_connections.c.status == "active",
+                    )
+                ).mappings().first()
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
 
     def _request(
         self,
@@ -255,7 +261,33 @@ class GhesPublicationAdapter:
                 raise PublicationError(502, "github.invalid_response", "GitHub returned invalid comment data")
             for comment in data:
                 if isinstance(comment, dict) and marker in (comment.get("body") or ""):
-                    return {"id": comment.get("id"), "html_url": comment.get("html_url")}
+                    if not comment.get("id") or not comment.get("html_url"):
+                        raise PublicationError(502, "github.invalid_response", "GitHub returned invalid comment data")
+                    return {"id": comment["id"], "html_url": comment["html_url"]}
+            if len(data) < 100:
+                break
+        return None
+
+    def find_review_by_marker(self, repository_id: str, pr_number: int, marker: str) -> dict[str, Any] | None:
+        target = self._target(repository_id)
+        for page in range(1, 11):
+            data = self._request(
+                target,
+                "GET",
+                f"{self._repository_path(target)}/pulls/{pr_number}/reviews?per_page=100&page={page}",
+            )
+            if not isinstance(data, list):
+                raise PublicationError(502, "github.invalid_response", "GitHub returned invalid Review data")
+            for review in data:
+                if not isinstance(review, dict) or marker not in (review.get("body") or ""):
+                    continue
+                if not review.get("id") or not review.get("html_url"):
+                    raise PublicationError(502, "github.invalid_response", "GitHub returned invalid Review data")
+                return {
+                    "id": review["id"],
+                    "html_url": review["html_url"],
+                    "event": review.get("event"),
+                }
             if len(data) < 100:
                 break
         return None
