@@ -36,6 +36,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Choose PostgreSQL roles and migration execution model](tickets/choose-postgresql-roles-and-migration-execution.md): Separate Migrator/Runtime/Retention roles, advisory-locked Alembic Jobs, transactional DDL, bounded data migrations, roll-forward recovery, and greenfield baseline verification are fixed.
 - [Research Codex CLI capabilities for Nexa](tickets/research-codex-cli-capabilities.md): Codex supports structured non-interactive execution but lacks Qoder-style tool allowlists; repository-only reads require a custom permission profile or external sandbox.
 - [Research per-user Provider credential encryption](tickets/research-provider-credential-encryption.md): AES-256-GCM envelope encryption with per-credential DEKs, external KEKs, AAD binding, versioned metadata, and separate rotation paths is the recommended baseline.
+- [Choose Provider credential lifecycle and isolation](tickets/choose-provider-credential-lifecycle.md): Per-user versioned credentials use local-KEK/AES-GCM envelopes, isolated temporary Provider Homes, atomic activation, explicit rotation/revocation, and exact Review Task snapshots.
 
 ## Not yet specified
 

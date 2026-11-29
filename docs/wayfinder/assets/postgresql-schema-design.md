@@ -34,7 +34,7 @@ Alembic owns the `alembic_version` table in its configured schema. `nexa_migrato
 | `platform.setting_scope` | `global`, `workspace` |
 | `platform.actor_type` | `user`, `service`, `system` |
 | `platform.audit_security_class` | `standard`, `security` |
-| `integrations.credential_status` | `active`, `revoked`, `expired` |
+| `integrations.credential_status` | `active`, `decrypt_only`, `retired`, `revoked`, `expired` |
 | `integrations.github_installation_status` | `pending`, `active`, `suspended`, `deleted`, `error` |
 | `integrations.github_access_mode` | `github_app`, `service_account_pat`, `read_only` |
 | `integrations.github_connection_status` | `active`, `disabled`, `error` |
@@ -219,19 +219,33 @@ erDiagram
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | `uuid` PK | |
+| `id` | `uuid` PK | Stable credential identity |
 | `user_id` | `uuid` FK → `users.id` | Credential owner |
 | `provider_code` | `text` FK → `provider_catalog.code` | |
-| `ciphertext` | `bytea` | Envelope-encrypted Secret |
-| `key_version` | `text` | Master-key version |
-| `metadata` | `jsonb` | Non-secret auth mode, expiry, config hints |
-| `status` | `integrations.credential_status` | Default `active` |
-| `created_at`, `updated_at`, `expires_at`, `revoked_at` | `timestamptz` | |
+| `version` | `integer` | Monotonic per User/Provider |
+| `ciphertext`, `nonce`, `wrapped_dek` | `bytea` | AES-GCM envelope components |
+| `kek_ref`, `kek_version`, `kek_material_id` | `text` | Immutable KEK metadata |
+| `aead`, `format_version`, `dek_id` | `text`, `smallint`, `uuid` | Cryptographic format identity |
+| `metadata` | `jsonb` | Non-secret auth mode, expiry, masked hint |
+| `status` | `integrations.credential_status` | |
+| `created_at`, `updated_at`, `expires_at`, `revoked_at`, `rotated_at`, `last_used_at` | `timestamptz` | |
 | `deleted_at` | `timestamptz` | |
 
-Partial unique index: one active credential per `(user_id, provider_code)` excluding revoked/expired/deleted rows.
+Partial unique index: one `active` credential per `(user_id, provider_code)`. Unique: `(user_id, provider_code, version)`.
 
-The exact AEAD envelope format is decided in the credential-lifecycle ticket; the schema stores ciphertext and key version without assuming a specific library layout.
+The exact AEAD envelope format is implemented by the Provider Credential module; the schema stores only ciphertext and cryptographic metadata.
+
+### `integrations.credential_key_registry`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `kek_ref` | `text` PK | Immutable key reference |
+| `kek_version` | `text` | Composite PK |
+| `status` | `text` | CHECK: `active`, `decrypt_only`, `retired` |
+| `backup_reference` | `text` | Protected backup/escrow reference |
+| `created_at`, `retired_at` | `timestamptz` | |
+
+No plaintext KEK or DEK is stored.
 
 ### `integrations.github_enterprise_instances`
 
@@ -652,6 +666,9 @@ Legacy SQLite `comment_status`, `comment_error`, and `comment_url` fields are no
 | `model_profile_id` | `uuid` FK → `model_profiles.id` | Snapshot reference |
 | `provider_code` | `text` FK → `provider_catalog.code` | Snapshot |
 | `provider_credential_id` | `uuid` FK → `provider_credentials.id` | No Secret |
+| `credential_version` | `integer` | Exact credential generation |
+| `credential_kek_version` | `text` | Decryption routing metadata |
+| `credential_status_snapshot` | `integrations.credential_status` | Status at Task creation |
 | `credential_owner_user_id` | `uuid` FK → `users.id` | Snapshot owner |
 | `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Nullable for custom-only run |
 | `skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |

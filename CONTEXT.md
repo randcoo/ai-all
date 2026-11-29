@@ -104,6 +104,18 @@ _Avoid_: Model vendor, AI service
 A user-owned reference to the secret material required to use a Provider, never the raw secret value itself.
 _Avoid_: API key, token, provider config
 
+**Credential Version**:
+One immutable encrypted generation of a Provider Credential, with its own lifecycle status and cryptographic metadata.
+_Avoid_: Token version, key rotation, credential copy
+
+**Temporary Provider Home**:
+A task-scoped, short-lived directory containing the minimum Provider configuration and state required for one execution.
+_Avoid_: Config directory, workspace, session folder
+
+**Credential Key Registry**:
+The non-secret metadata registry for KEK references, versions, status, and recovery information.
+_Avoid_: Key store, secret registry, vault
+
 **Model Profile**:
 A named provider-and-model configuration that can be selected or overridden for review execution.
 _Avoid_: Model, engine, worker type
