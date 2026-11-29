@@ -137,7 +137,7 @@ A controlled capability switch whose state and rollout reason are stored in Nexa
 _Avoid_: Toggle, environment variable, kill switch
 
 **Audit Event**:
-An immutable record of a security- or configuration-relevant action, with sensitive values redacted.
+An immutable, redacted record of a security- or configuration-relevant action, scoped to an actor, target, and optional Workspace.
 _Avoid_: Log, history row, trace
 
 **Configuration Scope**:

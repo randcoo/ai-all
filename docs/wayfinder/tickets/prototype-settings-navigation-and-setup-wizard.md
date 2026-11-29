@@ -2,8 +2,8 @@
 title: "Prototype Settings navigation and first-run wizard"
 label: wayfinder:prototype
 parent: nexa-postgres-settings-map
-status: open
-assignee: qoder
+status: closed
+assignee: null
 blocked_by:
   - choose-settings-resource-model
 ---
@@ -44,3 +44,14 @@ Open [Settings v3 prototype](../assets/settings-workspace-v3.html). Screenshot: 
 Design system: [Settings v3 design](../assets/settings-v3-design.md).
 
 Verification: [Settings v3 quality check](../assets/settings-v3-quality-check.md).
+
+## Resolution
+
+Settings v3 is the selected final direction:
+
+- Global Settings uses a persistent secondary navigation menu for Agent Runner, Works Bot, Message Platform, and Graphify.
+- Agent Runner configuration is a vertical stack of uniform full-width list cards.
+- Every resource block supports the relevant create, edit, enable/disable, delete, and capability actions.
+- Workspaces & Repositories follows organization → repository → access selection.
+- Icon-only actions have accessible labels; switches expose state; editing uses a modal; light/dark themes and responsive layouts are included.
+- The existing PR Reviews page remains separate and unchanged; this prototype defines the global Settings workspace only.

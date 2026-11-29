@@ -32,6 +32,8 @@ Alembic owns the `alembic_version` table in its configured schema. Application r
 | `platform.user_status` | `active`, `disabled` |
 | `platform.workspace_status` | `active`, `archived` |
 | `platform.setting_scope` | `global`, `workspace` |
+| `platform.actor_type` | `user`, `service`, `system` |
+| `platform.audit_security_class` | `standard`, `security` |
 | `integrations.credential_status` | `active`, `revoked`, `expired` |
 | `integrations.github_installation_status` | `active`, `suspended`, `deleted` |
 | `agent_runner.review_mode` | `standard`, `custom` |
@@ -152,17 +154,29 @@ Append-only.
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | `uuid` PK | |
+| `id` | `uuid` PK | UUIDv7 |
 | `workspace_id` | `uuid` FK → `workspaces.id` | Nullable for global events |
-| `actor_user_id` | `uuid` FK → `users.id` | Nullable for system actions |
-| `action` | `text` | Stable event code |
-| `target_type` | `text` | For example `provider_credential` |
-| `target_id` | `uuid` | Nullable |
-| `before`, `after` | `jsonb` | Redacted diffs |
-| `metadata` | `jsonb` | Non-secret context |
+| `actor_type` | `platform.actor_type` | user/service/system |
+| `actor_user_id` | `uuid` FK → `users.id` | Nullable for system/service |
+| `auth_method` | `text` | session, api_key, github_app, system |
+| `request_id` | `text` | Correlation ID |
+| `source_ip`, `user_agent` | `text` | Optional and privacy-controlled |
+| `action` | `text` | Stable `<domain>.<entity>.<action>` code |
+| `target_type`, `target_id` | `text` | Target identity |
+| `before`, `after` | `jsonb` | Redacted changed fields only |
+| `metadata` | `jsonb` | Sanitized context |
+| `security_class` | `platform.audit_security_class` | standard/security |
 | `created_at` | `timestamptz` | |
 
-Indexes: `(workspace_id, created_at desc)`, `(actor_user_id, created_at desc)`, `(target_type, target_id)`.
+Indexes:
+
+- `(workspace_id, created_at desc, id desc)`;
+- `(actor_user_id, created_at desc)`;
+- `(action, created_at desc)`;
+- `(target_type, target_id, created_at desc)`;
+- partial security index where `security_class = 'security'`.
+
+The application role has INSERT/SELECT only. A dedicated retention role performs batched deletes and writes a cleanup Audit Event.
 
 ## 5. Integration relationships
 

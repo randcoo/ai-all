@@ -29,13 +29,14 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Choose Worker resize and retry controls](tickets/choose-worker-resize-and-retry-controls.md): Two fixed distributed Reviewer Pods, one Task per Pod, persistent Worker status, Lease/heartbeat recovery, three-attempt human retry, Pause/Resume/Drain, and control-plane multi-model aggregation are fixed.
 - [Choose Review Task and aggregation data model](tickets/choose-review-task-and-aggregation-model.md): Review Plans snapshot into immutable Tasks; raw and Final Findings are separate; issue taxonomy, fingerprint clustering, source lineage, Synthesis runs, and parent state transitions are fixed without SQLite import.
 - [Prototype multi-reviewer result comparison](tickets/prototype-multi-reviewer-result-comparison.md): The existing Review page stays primary; an optional Evidence Matrix with horizontal icon-based Review Lineage is the selected comparison design.
+- [Prototype Settings navigation and first-run wizard](tickets/prototype-settings-navigation-and-setup-wizard.md): Global Settings v3 is final: persistent secondary module navigation, uniform full-width list cards, complete CRUD/enable/delete actions, accessible modal editing, and light/dark themes.
+- [Choose audit event taxonomy and retention](tickets/choose-audit-event-taxonomy.md): Append-only redacted Audit Events cover configuration, credentials, GitHub, Workers, Review/publication, and migrations with 90/365-day retention and cursor-based query/export APIs.
 
 ## Not yet specified
 
 - Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
 - Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
 - Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
-- Exact first-run wizard and Settings navigation states.
 
 ## Out of scope
 
