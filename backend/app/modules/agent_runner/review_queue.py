@@ -402,6 +402,41 @@ class ReviewQueueService:
             raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
         return self.get_task(task_id)
 
+    def complete_with_findings(self, task_id: str, worker_id: str, findings: list[dict[str, Any]], result: dict[str, Any], raw_output: str | None = None, summary: str | None = None, request_id: str | None = None) -> dict[str, Any]:
+        now = self._now()
+        try:
+            with self.engine.begin() as connection:
+                task = connection.execute(select(domain.review_tasks).where(domain.review_tasks.c.id == task_id).with_for_update()).mappings().first()
+                if task is None or task['status'] != 'running' or str(task['worker_id']) != str(worker_id):
+                    raise ReviewQueueError(409, 'review_task.not_running', 'Task is not running for this Worker')
+                if findings:
+                    rows = []
+                    for finding in findings:
+                        rows.append({
+                            'id': uuid4(), 'task_id': task_id,
+                            'severity': finding['severity'], 'issue_type': finding['issue_type'],
+                            'title': finding['title'], 'path': finding['path'], 'line': finding['line'],
+                            'side': finding['side'], 'body': finding['body'], 'suggestion': finding['suggestion'],
+                            'translations': finding.get('translations'),
+                            'fingerprint': finding['fingerprint'],
+                            'possible_duplicate': finding.get('possible_duplicate', False),
+                            'created_at': now,
+                        })
+                    connection.execute(insert(domain.review_task_findings), rows)
+                self._finish_attempt(connection, task, 'succeeded', now)
+                self._clear_worker(connection, task, now)
+                connection.execute(update(domain.review_tasks).where(domain.review_tasks.c.id == task_id).values(
+                    status='completed', result=result, raw_output=raw_output, summary=summary,
+                    worker_id=None, lease_expires_at=None, finished_at=now, updated_at=now,
+                ))
+                self._recompute_parent(connection, task['job_id'], now)
+                self._audit(connection, 'review_task.completed', 'review_task', task_id, metadata={'request_id': request_id, 'finding_count': len(findings)})
+        except ReviewQueueError:
+            raise
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
+        return self.get_task(task_id)
+
     def _fail_locked(self, connection, task: dict, worker_id: str | None, error_class: str, error: str, now: datetime) -> None:
         if error_class not in {'transient', 'permanent'}:
             raise ReviewQueueError(400, 'review_task.error_class_invalid', 'error_class must be transient or permanent')

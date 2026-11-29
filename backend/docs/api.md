@@ -508,7 +508,7 @@ Base URL：`/api/agent-runner/v1`。
 | `POST` | `/tasks/{task_id}/fail` | 失败分类；需要 `X-Worker-ID` |
 | `POST` | `/tasks/{task_id}/retry` | 人工重试并重置预算 |
 | `POST` | `/admin/review-queue/reap` | 回收过期 Lease |
-
+| `POST` | `/tasks/{task_id}/execute` | 执行 Worker 已 Claim 的 Task；需要 `X-Worker-ID` |
 队列约束：
 
 - required Task 优先，其次按 Plan order、retry time、queue time、ID；
@@ -518,3 +518,26 @@ Base URL：`/api/agent-runner/v1`。
 - transient failure 最多自动重试三次，human retry 重置为三次；
 - required Task 永久失败使 Job `partial_failed`，Optional Task 失败不阻止 required 完成后的 `aggregating`；
 - Task/Job 响应只包含 snapshot metadata，不返回 Credential Secret 或 ciphertext。
+
+## 18. Provider Execution API
+
+`POST /api/agent-runner/v1/tasks/{task_id}/execute` 只接受当前 Worker 已 Claim 且仍在 Lease 内的 running Task。请求同时需要 `X-API-Key` 和 `X-Worker-ID`。
+
+```http
+POST /api/agent-runner/v1/tasks/{task_id}/execute
+X-API-Key: dev-key
+X-Worker-ID: {worker_id}
+Content-Type: application/json
+```
+
+```json
+{"repository_path":"/tmp/nexa/review-abc/repo"}
+```
+
+仓库路径必须真实存在并解析在 `WORK_ROOT` 内；逃逸符号链接会在 Provider 调用前拒绝。执行模块按 Task 快照解析精确 Credential 版本、渲染 Prompt、创建 `0700` Temporary Provider Home、维持 Lease heartbeat、校验结构化输出，并在同一事务内保存 raw Findings 与 Task 完成状态。
+
+- Qoder 使用固定 Read/Grep/Glob 参数与受信任路径 hook；Codex 必须配置 `CODEX_PERMISSION_PROFILE_PATH`，否则失败关闭。
+- 成功返回更新后的 Task；重复执行、Worker 不匹配或 Lease 丢失返回 `409`。
+- 撤销/过期 Credential、无效输出、危险路径和缺失 Provider 配置按永久失败处理；超时与传输失败按 transient 处理。
+- 错误使用 `application/problem+json`，不包含 Secret、完整 Prompt 或原始 Provider stderr。
+- 该接口不会自动发布 GitHub Comment 或 Request changes，仍必须经过人工审核。

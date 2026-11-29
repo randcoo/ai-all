@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.modules.agent_runner.model_profile_router import router as model_profile_router
 from app.modules.agent_runner.prompt_template_router import router as prompt_template_router
+from app.modules.agent_runner.provider_execution_router import router as provider_execution_router
 from app.modules.agent_runner.review_queue_router import router as review_queue_router
 from app.modules.agent_runner.router import router as agent_runner_router
 from app.modules.agent_runner.skill_bundle_router import router as skill_bundle_router
@@ -11,6 +12,7 @@ from app.modules.settings.router import router as settings_router
 
 api_router = APIRouter()
 api_router.include_router(agent_runner_router)
+api_router.include_router(provider_execution_router)
 api_router.include_router(review_queue_router)
 api_router.include_router(model_profile_router)
 api_router.include_router(prompt_template_router)

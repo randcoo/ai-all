@@ -25,6 +25,7 @@ class LocalizedFinding(BaseModel):
 
 class FindingInput(BaseModel):
     severity: Severity
+    issue_type: str = Field(default="other", pattern=r"^[a-z][a-z0-9_]*$", max_length=80)
     title: str = Field(..., min_length=1, max_length=200)
     path: str = Field(..., min_length=1, max_length=1024)
     line: int = Field(..., gt=0)

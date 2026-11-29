@@ -80,6 +80,8 @@ backend/
 │       │   ├── prompt_template_router.py Prompt Template HTTP API
 │       │   ├── review_queue.py           Plan/Job/Task、Claim、Lease、重试
 │       │   ├── review_queue_router.py    Review Queue HTTP API
+│       │   ├── provider_execution.py     Credential/Prompt/Home/Heartbeat/适配器
+│       │   ├── provider_execution_router.py Worker 执行 HTTP API
 │       │   ├── skill_bundles.py          Manifest、本地源验证、版本与快照
 │       │   ├── skill_bundle_router.py    Skill Bundle HTTP API
 │       │   └── publication.py            人工批准后的发布编排
@@ -193,6 +195,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 12. Review Task Queue
 
 `/api/agent-runner/v1` 提供 Review Plan、Job、Task、Worker 注册、Claim、Heartbeat、complete/fail、human retry 和 Reaper。Job 创建时原子快照 Model/Prompt/Skill/Credential；Claim 使用 `FOR UPDATE SKIP LOCKED`，required-first FIFO，一个 Worker 同时只持有一个 Task。Lease 为 60 秒，过期按 transient failure 进入重试预算；永久失败或预算耗尽后进入人工 retry。
+
+### 13. Provider Execution
+
+`POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt 或原始 stderr，也不会绕过人工 GitHub 发布审核。
 
 ## 文档导航
 

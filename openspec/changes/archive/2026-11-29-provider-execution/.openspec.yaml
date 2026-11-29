@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Turn immutable Review Task snapshots into validated raw Findings without
+  Secret leakage, unsafe tool access, or duplicate execution side effects.

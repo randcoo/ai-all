@@ -36,8 +36,8 @@ flowchart LR
 | `NEXA_KEK_HEX` | 空 | 仅用于本地测试的 32 字节 KEK hex |
 | `NEXA_KEK_REF` | `local` | KEK Registry 引用 |
 | `NEXA_KEK_VERSION` | `1` | KEK Registry 版本 |
-| `WORK_ROOT` | `/tmp/nexa` | clone/fetch 临时目录 |
-| `COMMAND_TIMEOUT_SECONDS` | `900` | Git/Qoder 子进程超时 |
+| `WORK_ROOT` | `/tmp/nexa` | clone/fetch 临时目录；Provider Execution 的仓库必须解析在该目录内 |
+| `COMMAND_TIMEOUT_SECONDS` | `900` | Git/Qoder/Codex 子进程超时 |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 允许的前端 Origin，逗号分隔 |
 
 `API_KEY` 为空时应用启动失败。生产环境应使用足够长的随机值，并通过 Secret 注入。
@@ -66,6 +66,15 @@ Poller 使用 REST core API，不使用额度较低的 Search API。手动 `/adm
 | `QODER_PERSONAL_ACCESS_TOKEN` | 空 | 容器部署推荐认证方式 |
 
 本地使用 `qoder login` 时，将 `QODER_CONFIG_DIR` 指向登录配置目录。Qoder Desktop 登录态不能直接供独立 CLI 使用。
+
+### 4.1 Codex Provider Execution
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CODEX_COMMAND` | `codex` | Codex CLI 可执行文件 |
+| `CODEX_PERMISSION_PROFILE_PATH` | 空 | Operator 管理的只读 permission profile；为空时 Codex Task 返回 503 |
+
+Profile 会复制到每次执行的 Temporary `CODEX_HOME/nexa-review.config.toml`，并限制为 repository-only read、禁用命令网络、`approval_policy="never"`。不要把 profile 放在被 Review 的仓库内，也不要接受 PR 内容提供的路径或配置。Codex Secret 来自 Provider Credential API，不使用浏览器登录态。
 
 ## 5. Worker 配置
 

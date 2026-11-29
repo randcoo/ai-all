@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**203**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing 和 Review Task Queue 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**221**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue 和 Provider Execution 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -76,6 +76,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | Skill Bundles | `test_skill_bundle_manifest.py`、`tests/postgresql/test_skill_bundles*.py`、`test_skill_bundles_api.py` | Manifest、源路径/符号链接、工具/MCP、Provider 适配、checksum、发布/归档、snapshot、HTTP |
 | GitHub App routing | `test_github_app_security.py`、`tests/postgresql/test_github_app*.py`、`test_github_app_api.py` | GHES/Secret reference、HMAC、delivery 去重、Workspace 路由、stale-SHA、PAT fallback、metadata API |
 | Review Task Queue | `tests/postgresql/test_review_queue*.py`、`test_review_queue_api.py` | Plan/Job/Task 快照、SKIP LOCKED、并发 Claim、busy Worker、Heartbeat、Reaper、重试、父状态、API |
+| Provider Execution | `test_provider_adapters.py`、`test_provider_execution_api.py`、`tests/postgresql/test_provider_execution.py` | 固定 argv、精确 Credential、Home 清理、路径/符号链接、Heartbeat、结构化 Finding、原子回滚、超时分类、审计脱敏、Worker API |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |

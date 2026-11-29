@@ -145,3 +145,26 @@ def test_concurrent_claims_heartbeat_recovery_and_retry(migrated_database) -> No
     assert refreshed['status'] == 'queued'
     assert refreshed['auto_retry_remaining'] == 3
     engine.dispose()
+
+
+def test_complete_with_findings_is_atomic_and_idempotent(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    service = ReviewQueueService(engine)
+    ids = _setup(engine, service)
+    job = _create_job(service, ids)
+    worker = service.register_worker('pod-findings', ids['worker_profile'], 'image-1')
+    task = service.claim(worker['id'])
+    finding = {
+        'severity': 'p1', 'issue_type': 'correctness', 'title': 'Invalid input',
+        'path': 'src/a.py', 'line': 4, 'side': 'right', 'body': 'Input is invalid.',
+        'suggestion': 'Validate input.', 'translations': None,
+        'fingerprint': 'sha256:' + 'b' * 64, 'possible_duplicate': False,
+    }
+    completed = service.complete_with_findings(task['id'], worker['id'], [finding], {'summary': 'one'}, 'raw', 'one')
+    assert completed['status'] == 'completed'
+    with engine.connect() as connection:
+        stored = connection.execute(text('SELECT task_id, issue_type FROM agent_runner.review_task_findings')).all()
+    assert len(stored) == 1 and stored[0][1] == 'correctness'
+    with pytest.raises(ReviewQueueError):
+        service.complete_with_findings(task['id'], worker['id'], [finding], {'summary': 'one'}, 'raw', 'one')
+    engine.dispose()

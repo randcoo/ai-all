@@ -16,6 +16,7 @@ from app.modules.agent_runner.db import (
 )
 from app.modules.agent_runner.polling import start_poller, stop_poller
 from app.modules.agent_runner.model_profiles import ModelProfileError
+from app.modules.agent_runner.provider_execution import ProviderExecutionError
 from app.modules.agent_runner.prompt_templates import PromptTemplateError
 from app.modules.agent_runner.review_queue import ReviewQueueError
 from app.modules.agent_runner.skill_bundles import SkillBundleError
@@ -77,6 +78,11 @@ def credential_error_handler(_: Request, exc: CredentialError) -> JSONResponse:
 
 @app.exception_handler(ModelProfileError)
 def model_profile_error_handler(_: Request, exc: ModelProfileError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(ProviderExecutionError)
+def provider_execution_error_handler(_: Request, exc: ProviderExecutionError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 
