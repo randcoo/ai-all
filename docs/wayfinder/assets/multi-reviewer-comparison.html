@@ -71,6 +71,17 @@
     .section-title h2 { margin: 0; font-size: 15px; }
     .section-title span { color: var(--muted); font-size: 10px; }
     .task-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+    .horizontal-lineage { display: none; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 0; margin-bottom: 16px; padding: 14px 16px 12px; overflow-x: auto; }
+    .horizontal-lineage.visible { display: grid; }
+    .lineage-step { position: relative; min-width: 120px; text-align: center; padding: 0 8px; }
+    .lineage-step:not(:last-child)::after { content: ""; position: absolute; top: 17px; left: calc(50% + 20px); right: calc(-50% + 20px); height: 1px; background: #dce1e9; }
+    .lineage-step-icon { position: relative; z-index: 1; width: 35px; height: 35px; display: grid; place-items: center; margin: 0 auto 7px; border: 1px solid #dfe3eb; border-radius: 10px; color: #697386; background: #fff; box-shadow: 0 2px 6px rgba(30,42,68,0.05); }
+    .lineage-step-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .lineage-step.done .lineage-step-icon { color: var(--success); border-color: #cde7d9; background: var(--success-soft); }
+    .lineage-step.warning .lineage-step-icon { color: var(--warning); border-color: #f0dfbc; background: var(--warning-soft); }
+    .lineage-step.active .lineage-step-icon { color: var(--primary); border-color: #d8d5f6; background: var(--primary-soft); }
+    .lineage-step strong { display: block; color: #344054; font-size: 10px; }
+    .lineage-step small { display: block; margin-top: 2px; color: #98a1b1; font-size: 8px; }
     .task-card { padding: 13px 14px; }
     .task-card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .task-card h3 { margin: 8px 0 2px; font-size: 12px; }
@@ -172,6 +183,16 @@
   </style>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M8 7h5a5 5 0 0 1 5 5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M8 15h8"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  </svg>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">N</div><div><strong>Nexa</strong><small>Assistant Platform</small></div></div>
@@ -215,7 +236,15 @@
         </section>
 
         <section class="variant" id="variant-B">
-          <div class="section-title"><div><h2>Evidence matrix</h2><span>Compare every source and final decision in one dense table.</span></div><span class="badge">7 raw / 4 final</span></div>
+          <div class="card horizontal-lineage" id="horizontalLineage" aria-label="Review lineage">
+            <div class="lineage-step done"><div class="lineage-step-icon"><svg><use href="#i-git"/></svg></div><strong>Created</strong><small>PR #2</small></div>
+            <div class="lineage-step done"><div class="lineage-step-icon"><svg><use href="#i-shield"/></svg></div><strong>Security</strong><small>Qoder · 2</small></div>
+            <div class="lineage-step done"><div class="lineage-step-icon"><svg><use href="#i-code"/></svg></div><strong>Correctness</strong><small>Codex · 3</small></div>
+            <div class="lineage-step done"><div class="lineage-step-icon"><svg><use href="#i-test"/></svg></div><strong>Tests</strong><small>Qoder · 2</small></div>
+            <div class="lineage-step warning"><div class="lineage-step-icon"><svg><use href="#i-spark"/></svg></div><strong>Synthesis</strong><small>2 conflicts</small></div>
+            <div class="lineage-step done"><div class="lineage-step-icon"><svg><use href="#i-list"/></svg></div><strong>Final</strong><small>4 findings</small></div>
+          </div>
+          <div class="section-title"><div><h2>Evidence matrix</h2><span>Sources, decisions, and approval in one view.</span></div><span class="badge">7 raw / 4 final</span></div>
           <div class="matrix-summary">
             <div class="card metric"><span>Raw findings</span><strong>7</strong></div>
             <div class="card metric"><span>Possible duplicates</span><strong>2</strong></div>
@@ -366,6 +395,8 @@
     function setVariant(key, push = true) {
       currentVariant = key;
       document.querySelectorAll('.variant').forEach(section => section.classList.toggle('active', section.id === `variant-${key}`));
+      document.querySelector('.task-strip').style.display = key === 'B' ? 'none' : 'grid';
+      document.getElementById('horizontalLineage').classList.toggle('visible', key === 'B');
       const variant = variants.find(item => item.key === key);
       document.getElementById('variantLabel').innerHTML = `${key} — ${variant.name}<small>Use ← / → to switch</small>`;
       if (push) history.replaceState(null, '', `${location.pathname}?variant=${key}`);

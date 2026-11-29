@@ -28,6 +28,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Choose PostgreSQL queue semantics for the single-Pod MVP](tickets/choose-postgresql-queue-semantics.md): FIFO SKIP LOCKED Claim, durable Attempts, bounded transient retry, startup recovery, human publication retry, marker deduplication, and no leases are fixed. Lease behavior is superseded by the distributed Reviewer decision below; retry and publication rules remain valid.
 - [Choose Worker resize and retry controls](tickets/choose-worker-resize-and-retry-controls.md): Two fixed distributed Reviewer Pods, one Task per Pod, persistent Worker status, Lease/heartbeat recovery, three-attempt human retry, Pause/Resume/Drain, and control-plane multi-model aggregation are fixed.
 - [Choose Review Task and aggregation data model](tickets/choose-review-task-and-aggregation-model.md): Review Plans snapshot into immutable Tasks; raw and Final Findings are separate; issue taxonomy, fingerprint clustering, source lineage, Synthesis runs, and parent state transitions are fixed without SQLite import.
+- [Prototype multi-reviewer result comparison](tickets/prototype-multi-reviewer-result-comparison.md): The existing Review page stays primary; an optional Evidence Matrix with horizontal icon-based Review Lineage is the selected comparison design.
 
 ## Not yet specified
 
