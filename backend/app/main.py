@@ -19,6 +19,7 @@ from app.modules.agent_runner.model_profiles import ModelProfileError
 from app.modules.agent_runner.prompt_templates import PromptTemplateError
 from app.modules.agent_runner.skill_bundles import SkillBundleError
 from app.modules.agent_runner.worker import start_workers, stop_workers
+from app.modules.github_app.errors import GitHubAppError
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.settings.errors import SettingsError
 
@@ -85,6 +86,11 @@ def prompt_template_error_handler(_: Request, exc: PromptTemplateError) -> JSONR
 
 @app.exception_handler(SkillBundleError)
 def skill_bundle_error_handler(_: Request, exc: SkillBundleError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(GitHubAppError)
+def github_app_error_handler(_: Request, exc: GitHubAppError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 app.include_router(api_router)

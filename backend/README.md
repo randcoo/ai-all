@@ -58,6 +58,10 @@ backend/
 │   │   ├── schema.py                 PostgreSQL 三 schema Core metadata
 │   │   ├── migrations.py            Alembic advisory lock
 │   │   └── verify.py                baseline drift/seed/privilege verifier
+│   ├── modules/github_app/
+│   │   ├── security.py              HMAC 与 stale-SHA
+│   │   ├── service.py               GHES/Installation/Binding/webhook
+│   │   └── router.py                GitHub App 管理 API 与 webhook
 │   └── modules/
 │       ├── agent_runner/
 │       │   ├── router.py                 HTTP API
@@ -179,6 +183,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 10. Skill Bundles
 
 `/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles` 管理本地受验证的 JSON Manifest。源必须位于 `NEXA_SKILL_BUNDLE_ROOT` 内，禁止符号链接、路径逃逸和缺失 entry；工具仅允许 Read/Grep/Glob，MCP 仅允许 Workspace 引用，Provider adaptation 使用封闭枚举。快照包含 manifest、manifest checksum、source checksum 和所选 Provider adaptation。
+
+### 11. GitHub App Routing
+
+`/api/integrations/v1/github` 管理一个 GHES Enterprise Instance、Internal App、Installation、Workspace binding、Service Account connection 和 Repository registration。Webhook 先验证 raw-body HMAC-SHA256，再按 delivery ID 去重、Workspace binding 路由和 PR timestamp 做 stale-SHA 保护。App private key、webhook Secret 和 PAT 只保存 Secret reference；真实 token/PAT 操作需要配置 GitHub client 与 Secret resolver。
 
 ## 文档导航
 

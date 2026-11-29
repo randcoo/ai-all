@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Route GitHub events and repository access through explicit Workspace
+  bindings without storing raw App secrets or trusting stale deliveries.

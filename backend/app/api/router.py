@@ -4,6 +4,7 @@ from app.modules.agent_runner.model_profile_router import router as model_profil
 from app.modules.agent_runner.prompt_template_router import router as prompt_template_router
 from app.modules.agent_runner.router import router as agent_runner_router
 from app.modules.agent_runner.skill_bundle_router import router as skill_bundle_router
+from app.modules.github_app.router import router as github_app_router
 from app.modules.provider_credentials.router import router as provider_credentials_router
 from app.modules.settings.router import router as settings_router
 
@@ -12,5 +13,6 @@ api_router.include_router(agent_runner_router)
 api_router.include_router(model_profile_router)
 api_router.include_router(prompt_template_router)
 api_router.include_router(skill_bundle_router)
+api_router.include_router(github_app_router)
 api_router.include_router(settings_router)
 api_router.include_router(provider_credentials_router)

@@ -456,3 +456,36 @@ Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。当�
 - snapshot 只接受 published version，包含 manifest checksum、source checksum、source URI 和所选 Provider adaptation。
 
 修正迁移 `0003_version_immutability` 让共享不可变触发器同时支持 Prompt 与 Skill Bundle 版本表。
+
+## 16. GitHub App Routing API
+
+Base URL：`/api/integrations/v1/github`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/enterprises` | 配置一个 GHES host |
+| `POST` | `/enterprises/{id}/app-config` | 配置 Internal App 与 Secret references |
+| `POST` | `/app-configs/{id}/installations` | 记录 Installation；需要 `X-GitHub-Enterprise-ID` |
+| `POST` | `/workspaces/{workspace_id}/bindings` | 绑定 Installation，可切换 primary |
+| `GET` | `/workspaces/{workspace_id}/bindings` | 列出绑定 |
+| `POST` | `/workspaces/{workspace_id}/service-accounts` | 显式创建 PAT/read-only fallback |
+| `POST` | `/workspaces/{workspace_id}/repositories` | 注册 Repository access mode |
+| `POST` | `/webhooks/{enterprise_id}` | 无需 API Key；需要 GitHub 签名与 delivery headers |
+
+Webhook 必需 headers：
+
+```http
+X-GitHub-Delivery: unique-delivery-id
+X-GitHub-Event: pull_request
+X-Hub-Signature-256: sha256=<hmac>
+```
+
+安全行为：
+
+- 原始 body 先做 HMAC-SHA256 常量时间比较，再解析 JSON；
+- delivery ID 唯一，重复投递不重复路由；
+- 只有 active Workspace binding 才处理 Repository 事件；
+- PR `updated_at` 不新于已存状态时忽略，Head SHA 不回退；
+- App private key、webhook Secret、PAT 只保存 Secret reference；
+- Installation token 不通过 HTTP API 返回，也不写入 domain row；
+- PAT fallback 默认关闭，App token 失败不会静默切换身份。

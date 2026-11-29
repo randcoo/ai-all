@@ -184,6 +184,15 @@ Provider Credential 额外边界：
 - Temporary Provider Home 为 `0700`，退出上下文时删除，Secret 不写入仓库或 Home 文件；
 - 撤销/过期/精确版本不匹配时失败关闭，不跨 User 或版本回退。
 
+GitHub App 额外边界：
+
+- 只支持一个显式 GHES host，禁止 public `github.com`；
+- App private key、webhook Secret 和 PAT 只保存部署 Secret reference；
+- Webhook 先验证 raw-body HMAC-SHA256，再解析和持久化 delivery；
+- delivery ID 去重、Workspace binding 路由、PR timestamp stale-SHA 保护共同防止重复或倒退事件；
+- Installation token 仅通过受信任 GitHub client 临时获取，不通过 API 返回或明文持久化；
+- PAT fallback 必须显式创建，默认关闭，失败时不跨 Workspace/身份回退。
+
 ## 9. 部署安全
 
 - 容器默认非 Root 用户；
