@@ -70,6 +70,8 @@ backend/
 │       │   ├── qoder_path_guard.py       Qoder 工具路径约束
 │       │   ├── polling.py                GitHub PR 轮询与限流退避
 │       │   ├── github.py                 gh CLI 与评论/Review 发布
+│       │   ├── model_profiles.py         Workspace Provider/model 配置
+│       │   ├── model_profile_router.py   Model Profile HTTP API
 │       │   └── publication.py            人工批准后的发布编排
 │       ├── settings/
 │           ├── definitions.py            Setting / Feature Flag Registry
@@ -161,6 +163,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 7. Provider Credentials
 
 `/api/integrations/v1/provider-credentials` 提供每 User、每 Provider 的版本化 Secret metadata。Secret 通过 AES-256-GCM envelope 加密，KEK/DEK 分离，AAD 绑定身份与密钥元数据；创建/轮换需要 Provider validator，默认未配置时返回 503。响应和 Audit 不包含 Secret、ciphertext、nonce、DEK 或 KEK material。
+
+### 8. Model Profiles
+
+`/api/agent-runner/v1/workspaces/{workspace_id}/model-profiles` 管理 Workspace 的 Qoder/Codex Model Profile。参数仅允许 temperature、max_turns、reasoning_effort 和 read-only tool policy；每个 Workspace+Provider 只能有一个默认 Profile。Profile 不嵌入 Credential，快照仅包含 model_profile_id、Provider、model_id 和已验证参数。
 
 ## 文档导航
 

@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Provide a safe canonical Provider/model configuration boundary without
+  embedding credentials or arbitrary executable parameters.

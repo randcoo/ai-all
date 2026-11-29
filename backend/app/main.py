@@ -15,6 +15,7 @@ from app.modules.agent_runner.db import (
     requeue_running_jobs,
 )
 from app.modules.agent_runner.polling import start_poller, stop_poller
+from app.modules.agent_runner.model_profiles import ModelProfileError
 from app.modules.agent_runner.worker import start_workers, stop_workers
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.settings.errors import SettingsError
@@ -67,6 +68,11 @@ def settings_error_handler(_: Request, exc: SettingsError) -> JSONResponse:
 
 @app.exception_handler(CredentialError)
 def credential_error_handler(_: Request, exc: CredentialError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(ModelProfileError)
+def model_profile_error_handler(_: Request, exc: ModelProfileError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 app.include_router(api_router)

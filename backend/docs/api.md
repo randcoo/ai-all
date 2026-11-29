@@ -365,3 +365,30 @@ Content-Type: application/json
 ```
 
 Secret、ciphertext、nonce、wrapped DEK、DEK ID 和 KEK material 永不出现在响应或 Audit。创建/轮换默认需要真实 Provider validator；未配置时返回 `503 credential.validation_unavailable`，不会激活未校验 Secret。
+
+## 13. Model Profiles API
+
+Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/model-profiles`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/` | 创建 Profile，可同时设为默认 |
+| `GET` | `/` | 列出 Workspace Profiles，可按 Provider 过滤 |
+| `GET` | `/{profile_id}` | 读取 metadata 与 ETag |
+| `PATCH` | `/{profile_id}` | 更新名称、模型、参数或默认状态 |
+| `POST` | `/{profile_id}/default` | 原子切换默认 Profile |
+| `DELETE` | `/{profile_id}` | 软删除并清除默认状态 |
+| `POST` | `/{profile_id}/snapshot` | 生成 credential-free Task 快照引用 |
+
+参数仅允许：
+
+```json
+{
+  "temperature": 0.2,
+  "max_turns": 20,
+  "reasoning_effort": "high",
+  "tool_policy": "read_only"
+}
+```
+
+更新/删除/默认切换要求 `If-Match`；缺失返回 428，stale 返回 409。每个 Workspace+Provider 最多一个默认 Profile。响应和快照不包含 Provider Credential 或 Secret。
