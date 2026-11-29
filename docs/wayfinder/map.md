@@ -37,6 +37,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Research Codex CLI capabilities for Nexa](tickets/research-codex-cli-capabilities.md): Codex supports structured non-interactive execution but lacks Qoder-style tool allowlists; repository-only reads require a custom permission profile or external sandbox.
 - [Research per-user Provider credential encryption](tickets/research-provider-credential-encryption.md): AES-256-GCM envelope encryption with per-credential DEKs, external KEKs, AAD binding, versioned metadata, and separate rotation paths is the recommended baseline.
 - [Choose Provider credential lifecycle and isolation](tickets/choose-provider-credential-lifecycle.md): Per-user versioned credentials use local-KEK/AES-GCM envelopes, isolated temporary Provider Homes, atomic activation, explicit rotation/revocation, and exact Review Task snapshots.
+- [Choose strong-model synthesis and validation contract](tickets/choose-strong-model-synthesis-contract.md): Versioned input/output JSON contracts, fingerprint-cluster conflict decisions, evidence-backed new findings, deterministic validation, one repair retry, three transient Provider retries, Manual Synthesis fallback, and mandatory human approval are fixed.
 
 ## Not yet specified
 

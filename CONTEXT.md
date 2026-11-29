@@ -88,6 +88,18 @@ _Avoid_: Raw comment, model output, draft finding
 One strong-model validation and re-review over the Task Findings of a Review Job.
 _Avoid_: Aggregation, final review, merge run
 
+**Conflict Cluster**:
+A deterministic group of Task Findings that share a review fingerprint and require comparison before a Final Finding is decided.
+_Avoid_: Duplicate group, finding bucket
+
+**Synthesis Decision**:
+The recorded outcome of accepting, merging, rewriting, rejecting, or escalating one Task Finding during a Synthesis Run.
+_Avoid_: Review vote, model label
+
+**Manual Synthesis**:
+A human-authored Final Finding workflow used when strong-model Synthesis cannot complete.
+_Avoid_: Automatic fallback, raw review, final review
+
 **Final Finding**:
 A merged, accepted, rewritten, or new review opinion presented for human approval after Synthesis.
 _Avoid_: Aggregate finding, published comment, task finding

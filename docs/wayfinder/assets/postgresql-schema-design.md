@@ -42,7 +42,7 @@ Alembic owns the `alembic_version` table in its configured schema. `nexa_migrato
 | `agent_runner.review_source` | `api`, `github_webhook`, `github_poll` |
 | `agent_runner.review_job_status` | `queued`, `running`, `aggregating`, `completed`, `failed`, `partial_failed` |
 | `agent_runner.review_task_status` | `queued`, `running`, `completed`, `failed` |
-| `agent_runner.synthesis_status` | `not_started`, `running`, `succeeded`, `failed` |
+| `agent_runner.synthesis_status` | `not_started`, `running`, `succeeded`, `failed`, `manual` |
 | `agent_runner.review_status` | `awaiting_review`, `approved`, `changes_requested`, `published`, `partial_failed` |
 | `agent_runner.finding_severity` | `p0`, `p1`, `p2`, `p3` |
 | `agent_runner.finding_side` | `left`, `right` |
@@ -441,7 +441,10 @@ erDiagram
     issue_catalog ||--o{ review_task_findings : classifies
     issue_catalog ||--o{ findings : classifies
     review_jobs ||--o{ review_synthesis_runs : synthesizes
+    review_synthesis_runs ||--o{ review_synthesis_decisions : records
     review_synthesis_runs ||--o{ findings : finalizes
+    review_task_findings ||--o{ review_synthesis_decisions : decides
+    findings ||--o{ review_synthesis_decisions : targets
     findings ||--o{ finding_sources : cites
     review_task_findings ||--o{ finding_sources : sources
     worker_instances ||--o{ review_task_attempts : executes
@@ -632,6 +635,7 @@ Unique: `(plan_id, role, model_profile_id)`.
 | `status` | `agent_runner.review_job_status` | Parent lifecycle |
 | `review_status` | `agent_runner.review_status` | Human-review aggregate |
 | `synthesis_status` | `agent_runner.synthesis_status` | Default `not_started` |
+| `manual_synthesis` | `boolean` | Default false; true only for human fallback |
 | `request_snapshot`, `config_snapshot` | `jsonb` | Immutable request and global policy snapshot |
 | `result` | `jsonb` | Final structured review |
 | `raw_output`, `summary`, `error` | `text` | Parent result/error |
@@ -736,16 +740,48 @@ Indexes: `(task_id, severity, issue_type)`, `(fingerprint)`, GIN on `translation
 | --- | --- | --- |
 | `id` | `uuid` PK | |
 | `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
+| `attempt_number` | `integer` | Unique within Job; default 1 |
 | `provider_code` | `text` FK → `provider_catalog.code` | Strong model Provider |
 | `model_profile_id` | `uuid` FK → `model_profiles.id` | |
 | `provider_credential_id` | `uuid` FK → `provider_credentials.id` | No Secret |
+| `credential_version` | `integer` | Exact credential generation |
+| `credential_kek_version` | `text` | Decryption routing metadata |
+| `credential_status_snapshot` | `integrations.credential_status` | Status at Run creation |
 | `credential_owner_user_id` | `uuid` FK → `users.id` | |
-| `status` | `agent_runner.synthesis_status` | |
+| `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Pinned strong-model Prompt |
+| `contract_version` | `integer` | Input/output contract version |
+| `status` | `agent_runner.synthesis_status` | `running`, `succeeded`, or `failed` |
 | `input_snapshot`, `output` | `jsonb` | Immutable input and validated output |
-| `raw_output`, `error` | `text` | |
+| `input_hash`, `output_hash` | `text` | SHA-256 of canonical contract payloads |
+| `validation_result` | `jsonb` | Structured validation errors or success |
+| `provider_retry_count`, `repair_count` | `smallint` | Bounded retry accounting |
+| `usage`, `raw_output`, `error` | `jsonb`, `text`, `text` | Token usage when available; sanitized diagnostics |
+| `duration_ms` | `integer` | Observed execution duration |
 | `started_at`, `finished_at`, `created_at` | `timestamptz` | |
 
-Partial unique index: one running Synthesis per Job.
+Unique: `(job_id, attempt_number)`.
+
+Indexes:
+
+- `(job_id, attempt_number desc)`;
+- partial unique on `(job_id)` where `status = 'running'`;
+- `(provider_code, created_at desc)`.
+
+### `agent_runner.review_synthesis_decisions`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `run_id` | `uuid` FK → `review_synthesis_runs.id` | Composite PK, cascade |
+| `task_finding_id` | `uuid` FK → `review_task_findings.id` | Composite PK, cascade |
+| `decision` | `text` | CHECK: `accepted`, `merged`, `rewritten`, `rejected`, `needs_human_review` |
+| `target_final_id` | `uuid` FK → `findings.id` | Nullable only for `rejected`; `ON DELETE RESTRICT` |
+| `cluster_id` | `uuid` | Input conflict cluster |
+| `rationale` | `text` | Required strong-model explanation |
+| `metadata` | `jsonb` | Sanitized severity-change and cross-cluster context |
+
+CHECK: `target_final_id IS NOT NULL` unless `decision = 'rejected'`.
+
+Indexes: `(target_final_id)`, `(run_id, decision)`.
 
 ### `agent_runner.finding_sources`
 
@@ -753,7 +789,7 @@ Partial unique index: one running Synthesis per Job.
 | --- | --- | --- |
 | `finding_id` | `uuid` FK → `findings.id` | Composite PK, cascade |
 | `task_finding_id` | `uuid` FK → `review_task_findings.id` | Composite PK, cascade |
-| `decision` | `text` | CHECK: `accepted`, `merged`, `rewritten`, `rejected`, `needs_human_review` |
+| `decision` | `text` | CHECK: `accepted`, `merged`, `rewritten`, `needs_human_review`; rejected decisions live on the Synthesis Run |
 | `metadata` | `jsonb` | Sanitized lineage/conflict context |
 
 ### `agent_runner.findings`
@@ -762,7 +798,11 @@ Partial unique index: one running Synthesis per Job.
 | --- | --- | --- |
 | `id` | `uuid` PK | Preserve legacy UUID |
 | `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
-| `synthesis_run_id` | `uuid` FK → `review_synthesis_runs.id` | Nullable for legacy/direct import |
+| `synthesis_run_id` | `uuid` FK → `review_synthesis_runs.id` | Nullable for manual fallback |
+| `source_type` | `text` | CHECK: `task`, `synthesis`, `manual` |
+| `confidence` | `numeric(4,3)` | CHECK between 0 and 1 |
+| `needs_human_review` | `boolean` | Default false; required true for new Synthesis findings |
+| `evidence` | `jsonb` | Source excerpt references and explanations |
 | `severity` | `agent_runner.finding_severity` | |
 | `issue_type` | `text` | Controlled taxonomy |
 | `fingerprint` | `text` | Final dedupe key |
@@ -778,11 +818,19 @@ Partial unique index: one running Synthesis per Job.
 | `publish_error` | `text` | |
 | `created_at`, `updated_at` | `timestamptz` | |
 
+Checks:
+
+- `source_type = 'manual'` requires a null `synthesis_run_id`; `task` and `synthesis` require a Run.
+- `source_type = 'synthesis'` requires `needs_human_review = true` and non-empty evidence.
+- `confidence` is between 0 and 1 when present.
+- `translations` must contain `zh` and `ko` objects before a Finding is eligible for approval.
+
 Indexes:
 
 - `(job_id, status, severity, created_at)`;
 - partial approved index on `(job_id, severity, id)` where `status = 'approved'`;
-- GIN on `translations`.
+- partial human-review index on `(job_id, severity, id)` where `needs_human_review = true`;
+- GIN on `translations`, `evidence`.
 
 ### `agent_runner.finding_publication_attempts`
 

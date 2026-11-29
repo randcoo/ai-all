@@ -14,7 +14,10 @@ erDiagram
     issue_catalog ||--o{ review_task_findings : classifies
     issue_catalog ||--o{ findings : classifies
     review_jobs ||--o{ review_synthesis_runs : synthesizes
+    review_synthesis_runs ||--o{ review_synthesis_decisions : records
     review_synthesis_runs ||--o{ findings : finalizes
+    review_task_findings ||--o{ review_synthesis_decisions : decides
+    findings ||--o{ review_synthesis_decisions : targets
     findings ||--o{ finding_sources : cites
     review_task_findings ||--o{ finding_sources : sources
 ```
@@ -68,7 +71,8 @@ Key fields:
 - `mode`, `custom_prompt`, `source`;
 - `status`: `queued/running/aggregating/completed/failed/partial_failed`;
 - `review_status`: human approval aggregate;
-- `synthesis_status`: `not_started/running/succeeded/failed`;
+- `synthesis_status`: `not_started/running/succeeded/failed/manual`;
+- `manual_synthesis`: whether Final Findings are being produced by the human fallback workflow;
 - immutable `request_snapshot` and `config_snapshot`;
 - final `result`, `raw_output`, `summary`, `error`;
 - GitHub Request changes metadata;
@@ -173,34 +177,39 @@ If location is missing or unreliable, the fingerprint falls back to `(path, issu
 `review_synthesis_runs` stores each strong-model attempt:
 
 - Job ID and attempt number;
-- Provider/Model/Credential snapshot;
+- Provider/Model/Credential/Prompt/contract snapshot;
 - status;
-- immutable input snapshot;
-- validated output;
+- immutable input snapshot and validated output;
+- canonical input/output hashes;
+- validation result, Provider retry count, repair count, token usage, and duration;
 - raw output and sanitized error;
 - start/finish timestamps.
 
-A partial unique index allows only one `running` Synthesis per Job. The exact input/output Schema belongs to the synthesis-contract ticket.
+A partial unique index allows only one `running` Synthesis per Job. The exact input/output Schema and validation policy are defined in the [Synthesis contract](synthesis-contract-design.md).
 
 ## 9. Final Findings and lineage
 
 `findings` contains only human-facing Final Findings:
 
-- Job ID and Synthesis Run ID;
+- Job ID and nullable Synthesis Run ID;
+- source type: `task`, `synthesis`, or `manual`;
+- confidence, human-review flag, and evidence;
 - severity, issue type, fingerprint;
 - title, path, line, side;
 - body, suggestion, translations;
 - review/publication status and GitHub metadata;
 - timestamps.
 
-`finding_sources` links each Final Finding to zero or more Task Findings:
+`review_synthesis_decisions` records exactly one decision per Task Finding per Synthesis Run, including rejected sources and their optional target Final Finding.
+
+`finding_sources` links each Final Finding to its non-rejected Task Finding sources:
 
 - `finding_id`;
 - `task_finding_id`;
-- `decision`: `accepted/merged/rewritten/rejected/needs_human_review`;
+- `decision`: `accepted/merged/rewritten/needs_human_review`;
 - sanitized metadata.
 
-A Final Finding may be newly introduced by Synthesis and have no Task Finding source; in that case metadata must record evidence and the Synthesis Run.
+A Final Finding newly introduced by Synthesis has no Task Finding source, uses `source_type=synthesis`, and must include source evidence plus `needs_human_review=true`. A Manual Synthesis Final Finding has no Synthesis Run, uses `source_type=manual`, and may retain explicit Task Finding source links.
 
 ## 10. Parent state transitions
 
@@ -211,15 +220,19 @@ stateDiagram-v2
     running --> aggregating: all Required Tasks terminal
     running --> partial_failed: Required Task permanently failed
     aggregating --> completed: synthesis succeeds
-    aggregating --> failed: synthesis fails
+    aggregating --> partial_failed: synthesis fails
     partial_failed --> aggregating: human fixes/retries Required Task
-    failed --> aggregating: human retries synthesis
+    partial_failed --> aggregating: human retries synthesis
+    partial_failed --> aggregating: human enables manual synthesis
+    aggregating --> completed: manual findings are ready
 ```
 
 Rules:
 
 - Optional Task failure does not block aggregation but is recorded as incomplete coverage.
 - Required Task failure moves the Job to `partial_failed`; no Final Findings are auto-published.
+- Synthesis failure moves the Job to `partial_failed`; a human may retry or enable Manual Synthesis.
+- Manual Synthesis sets `manual_synthesis=true` and `synthesis_status=manual`; its Final Findings still require human approval.
 - Parent status is persisted for query performance and updated by Task/Coordinator transactions.
 - Humans cannot edit parent status directly.
 
@@ -232,8 +245,8 @@ Rules:
 | `complete_task(task_id, result)` | Persist raw findings and update parent state |
 | `fail_task(task_id, error_class, error)` | Apply retry or terminal failure |
 | `retry_task(task_id)` | Reset retry budget to 3 and requeue |
-| `start_synthesis(job_id)` | Validate readiness and create Synthesis Run |
-| `complete_synthesis(run_id, output)` | Validate and persist Final Findings + lineage |
+| `synthesize(job_id, model_profile)` | Invoke the deep Synthesis module, including Provider snapshot, validation, one repair, and atomic persistence |
+| `enable_manual_fallback(job_id, actor)` | Switch a failed Job to human-authored Final Findings |
 | `get_job_detail(job_id)` | Return parent, Tasks, raw findings, synthesis, final findings |
 
 Callers do not implement fingerprinting, source lineage, parent-state derivation, or duplicate handling.
@@ -254,7 +267,6 @@ Callers do not implement fingerprinting, source lineage, parent-state derivation
 
 ## 14. Deliberate deferrals
 
-- Exact strong-model input/output Schema and conflict-resolution policy.
 - Exact UI comparison of raw and Final Findings.
 - Future Plan versioning beyond immutable Job snapshots.
 - Future cross-Job deduplication or historical similarity search.

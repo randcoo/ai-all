@@ -199,8 +199,8 @@ It may add new Final Findings, but each must include evidence and source referen
 | All Required Tasks complete and synthesis succeeds | `completed` |
 | Required Task fails permanently | `partial_failed`, no automatic final publication |
 | Optional Task fails | Synthesis proceeds with warning |
-| Synthesis output invalid | Synthesis fails; Job failed, raw Task results retained |
-| Synthesis transient failure | Retry according to synthesis policy ticket |
+| Synthesis output invalid after repair | Synthesis fails; Job `partial_failed`, raw Task results retained |
+| Synthesis transient failure | One repair for invalid output and three Provider attempts, per the [Synthesis contract](synthesis-contract-design.md) |
 | Human rejects Final Finding | Finding rejected; other findings unaffected |
 
 No Task or Synthesis failure auto-publishes comments.
