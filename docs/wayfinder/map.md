@@ -31,12 +31,11 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Prototype multi-reviewer result comparison](tickets/prototype-multi-reviewer-result-comparison.md): The existing Review page stays primary; an optional Evidence Matrix with horizontal icon-based Review Lineage is the selected comparison design.
 - [Prototype Settings navigation and first-run wizard](tickets/prototype-settings-navigation-and-setup-wizard.md): Global Settings v3 is final: persistent secondary module navigation, uniform full-width list cards, complete CRUD/enable/delete actions, accessible modal editing, and light/dark themes.
 - [Choose audit event taxonomy and retention](tickets/choose-audit-event-taxonomy.md): Append-only redacted Audit Events cover configuration, credentials, GitHub, Workers, Review/publication, and migrations with 90/365-day retention and cursor-based query/export APIs.
+- [Research GitHub App installation and webhook operations](tickets/research-github-app-installation-and-webhooks.md): Installation tokens, minimum permissions, lifecycle events, HMAC verification, delivery deduplication, Workspace routing, and CLI supplemental behavior are documented.
 
 ## Not yet specified
 
-- Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
-- Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
-- Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
+No additional unspecified areas. Remaining work is represented by open tickets; new fog will be added only when research reveals decisions that are not yet ticket-ready.
 
 ## Out of scope
 
