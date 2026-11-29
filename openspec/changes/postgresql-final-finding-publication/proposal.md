@@ -9,7 +9,8 @@ Nexa now produces traceable Final Findings and records human approval, but the w
 - Add a PostgreSQL Final Finding publication module that atomically claims only `approved` findings, records durable publication Attempts, and releases or fails claims safely.
 - Publish inline comments through the configured GHES GitHub App Installation or explicit Service Account connection, with pinned repository/Head/line/side and selectable `en`, `zh`, or `ko` content.
 - Add deterministic idempotency markers and preflight duplicate detection so retries do not create duplicate inline comments.
-- Add batch publish, single approve-and-publish, retry-failed, and metadata-only status APIs for PostgreSQL Final Findings.
+- Add batch publish, single approve-and-publish, retry-failed, stale-Attempt recovery, and metadata-only status APIs for PostgreSQL Final Findings.
+- Add a production GHES App client with RS256 JWT/Installation token issuance and an `env://`/`file://` Secret resolver; missing Secret references fail closed.
 - Add Request changes aggregation from `changes_requested` Final Findings, including the existing self-authored PR fallback to a `COMMENT` Review.
 - Update Review Job publication/review state and emit redacted Audit Events without Secret values or raw Provider output.
 - Keep the legacy SQLite publisher unchanged for the old demo; no automatic approval, automatic publication, new queue service, or Kubernetes deployment is introduced.

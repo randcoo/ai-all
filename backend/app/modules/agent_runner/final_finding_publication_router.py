@@ -14,11 +14,9 @@ from app.modules.agent_runner.github_publication_adapter import (
     GhesPublicationAdapter,
     UrllibGitHubClient,
 )
-from app.modules.github_app.service import (
-    GitHubAppService,
-    UnavailableGitHubClient,
-    UnavailableSecretResolver,
-)
+from app.modules.github_app.client import GitHubAppClient
+from app.modules.github_app.secrets import EnvironmentSecretResolver
+from app.modules.github_app.service import GitHubAppService
 
 
 router = APIRouter(prefix="/api/agent-runner/v1", tags=["final-finding-publication"])
@@ -33,16 +31,17 @@ def get_publication_service() -> Iterator[FinalFindingPublicationService]:
     if not database_url:
         raise PublicationError(503, "publication.storage_unavailable", "DATABASE_URL is not configured")
     engine = create_engine(database_url)
+    resolver = EnvironmentSecretResolver()
     try:
         app_service = GitHubAppService(
             engine,
-            UnavailableGitHubClient(),
-            UnavailableSecretResolver(),
+            GitHubAppClient(engine, resolver, UrllibGitHubClient()),
+            resolver,
         )
         adapter = GhesPublicationAdapter(
             engine,
             app_service,
-            UnavailableSecretResolver(),
+            resolver,
             UrllibGitHubClient(),
         )
         yield FinalFindingPublicationService(engine, adapter)

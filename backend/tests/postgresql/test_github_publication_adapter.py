@@ -2,7 +2,9 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, update
+
+from app.db import schema as domain
 
 from app.modules.agent_runner.publication_contracts import PublicationError
 from app.modules.agent_runner.github_publication_adapter import GhesPublicationAdapter
@@ -79,6 +81,47 @@ def test_service_account_adapter_resolves_explicit_pat(migrated_database) -> Non
     adapter = GhesPublicationAdapter(engine, service, resolver, http)
     assert adapter.get_authenticated_user(repository["id"]) == "bot"
     assert http.calls[0][2] == "service-account-token"
+    engine.dispose()
+
+
+def test_marker_lookup_is_exact_and_paginates(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    workspace_id = _workspace(engine)
+    service = GitHubAppService(engine, FakeGitHubClient(), FakeSecretResolver())
+    enterprise, installation, repository = _app_repository(engine, service, workspace_id)
+    marker = '<!-- nexa-agent-runner:finding:exact -->'
+    first_page = [{"id": index, "body": "unrelated"} for index in range(1, 101)]
+    responses = [
+        (200, first_page),
+        (200, [{"id": 100 + index, "body": "unrelated"} for index in range(1, 100)] + [{"id": 200, "body": f"prefix {marker} suffix"}]),
+        (200, [{"id": 300, "body": f"body\n{marker}\n", "html_url": "https://ghes.example/comment/300"}]),
+    ]
+    http = FakeHttpClient(responses)
+    adapter = GhesPublicationAdapter(engine, service, FakeSecretResolver(), http)
+    result = adapter.find_comment_by_marker(repository['id'], 7, marker)
+    assert result == {"id": 300, "html_url": "https://ghes.example/comment/300"}
+    assert len(http.calls) == 3
+    engine.dispose()
+
+
+def test_repository_and_installation_must_share_enterprise(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    workspace_id = _workspace(engine)
+    service = GitHubAppService(engine, FakeGitHubClient(), FakeSecretResolver())
+    enterprise, installation, repository = _app_repository(engine, service, workspace_id)
+    other = service.create_enterprise(f'other-{workspace_id}.enterprise.example', 'Other GHES')
+    with engine.begin() as connection:
+        connection.execute(
+            update(domain.repositories)
+            .where(domain.repositories.c.id == repository['id'])
+            .values(enterprise_instance_id=other['id'])
+        )
+    http = FakeHttpClient([])
+    adapter = GhesPublicationAdapter(engine, service, FakeSecretResolver(), http)
+    with pytest.raises(PublicationError) as caught:
+        adapter.get_pull_request(repository['id'], 7)
+    assert caught.value.code == 'publication.binding_enterprise_mismatch'
+    assert http.calls == []
     engine.dispose()
 
 

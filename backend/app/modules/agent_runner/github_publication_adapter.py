@@ -129,6 +129,17 @@ class GhesPublicationAdapter:
             if binding is None:
                 raise PublicationError(409, "publication.binding_inactive", "Workspace Installation binding is not active")
             try:
+                with self.engine.connect() as connection:
+                    installation_enterprise_id = connection.execute(
+                        select(domain.github_installations.c.enterprise_instance_id).where(
+                            domain.github_installations.c.id == row["installation_id"],
+                        )
+                    ).scalar_one()
+            except SQLAlchemyError as exc:
+                raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
+            if str(installation_enterprise_id) != str(row["enterprise_instance_id"]):
+                raise PublicationError(409, "publication.binding_enterprise_mismatch", "Repository and Installation belong to different GHES instances")
+            try:
                 token = self.app_service.issue_token(row["installation_id"])["token"]
             except GitHubAppError as exc:
                 raise PublicationError(
@@ -249,9 +260,17 @@ class GhesPublicationAdapter:
             raise PublicationError(502, "github.invalid_response", "GitHub returned invalid user data")
         return login
 
+    @staticmethod
+    def _contains_exact_marker(body: Any, marker: str) -> bool:
+        return isinstance(body, str) and any(
+            line.strip() == marker for line in body.splitlines()
+        )
+
     def find_comment_by_marker(self, repository_id: str, pr_number: int, marker: str) -> dict[str, Any] | None:
         target = self._target(repository_id)
-        for page in range(1, 11):
+        page = 1
+        seen: set[Any] = set()
+        while True:
             data = self._request(
                 target,
                 "GET",
@@ -259,18 +278,25 @@ class GhesPublicationAdapter:
             )
             if not isinstance(data, list):
                 raise PublicationError(502, "github.invalid_response", "GitHub returned invalid comment data")
+            identifiers = [item.get("id") for item in data if isinstance(item, dict) and item.get("id")]
+            if not data or (identifiers and all(identifier in seen for identifier in identifiers)):
+                break
+            seen.update(identifiers)
             for comment in data:
-                if isinstance(comment, dict) and marker in (comment.get("body") or ""):
+                if isinstance(comment, dict) and self._contains_exact_marker(comment.get("body"), marker):
                     if not comment.get("id") or not comment.get("html_url"):
                         raise PublicationError(502, "github.invalid_response", "GitHub returned invalid comment data")
                     return {"id": comment["id"], "html_url": comment["html_url"]}
             if len(data) < 100:
                 break
+            page += 1
         return None
 
     def find_review_by_marker(self, repository_id: str, pr_number: int, marker: str) -> dict[str, Any] | None:
         target = self._target(repository_id)
-        for page in range(1, 11):
+        page = 1
+        seen: set[Any] = set()
+        while True:
             data = self._request(
                 target,
                 "GET",
@@ -278,8 +304,12 @@ class GhesPublicationAdapter:
             )
             if not isinstance(data, list):
                 raise PublicationError(502, "github.invalid_response", "GitHub returned invalid Review data")
+            identifiers = [item.get("id") for item in data if isinstance(item, dict) and item.get("id")]
+            if not data or (identifiers and all(identifier in seen for identifier in identifiers)):
+                break
+            seen.update(identifiers)
             for review in data:
-                if not isinstance(review, dict) or marker not in (review.get("body") or ""):
+                if not isinstance(review, dict) or not self._contains_exact_marker(review.get("body"), marker):
                     continue
                 if not review.get("id") or not review.get("html_url"):
                     raise PublicationError(502, "github.invalid_response", "GitHub returned invalid Review data")
@@ -290,6 +320,7 @@ class GhesPublicationAdapter:
                 }
             if len(data) < 100:
                 break
+            page += 1
         return None
 
     def create_inline_comment(

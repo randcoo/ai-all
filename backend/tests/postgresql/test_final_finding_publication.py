@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, delete, text
+from sqlalchemy import create_engine, delete, insert, text
 
 from app.db import schema as domain
 from app.modules.agent_runner.final_findings import FinalFindingService
@@ -135,6 +135,9 @@ def test_failed_publication_can_be_retried_with_new_attempt(migrated_database, t
     with pytest.raises(PublicationError):
         publisher.publish(final_id, ids['user'], 'en')
     assert findings.get(final_id)['status'] == 'failed'
+    with pytest.raises(PublicationError) as ordinary:
+        publisher.publish(final_id, ids['user'], 'en')
+    assert ordinary.value.code == 'publication.not_approved'
     github.create_error = None
     result = publisher.retry_failed(job['id'], ids['user'], 'en')
     assert result['retried'] == 1
@@ -168,8 +171,10 @@ def test_concurrent_publish_creates_one_attempt(migrated_database, tmp_path) -> 
                 outcomes.append(future.result(timeout=5))
             except PublicationError as exc:
                 outcomes.append(exc)
-    assert sum(isinstance(outcome, dict) and outcome.get('status') == 'published' for outcome in outcomes) == 1
-    assert sum(isinstance(outcome, PublicationError) for outcome in outcomes) == 1
+    assert sum(isinstance(outcome, dict) and outcome.get('status') == 'published' for outcome in outcomes) == 2
+    assert sum(isinstance(outcome, PublicationError) for outcome in outcomes) == 0
+    assert sum(isinstance(outcome, dict) and outcome.get('already_published') is False for outcome in outcomes) == 1
+    assert sum(isinstance(outcome, dict) and outcome.get('already_published') is True for outcome in outcomes) == 1
     assert sum(call[0] == 'create_inline_comment' for call in github.calls) == 1
     with engine.connect() as connection:
         assert connection.execute(text('SELECT count(*) FROM agent_runner.finding_publication_attempts')).scalar() == 1
@@ -181,7 +186,7 @@ def test_self_authored_request_changes_falls_back_once(migrated_database, tmp_pa
     publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
     current = findings.get(final_id)
     findings.decide(final_id, ids['user'], 'request_changes', 'Fix this', current['etag'])
-    github.author = 'bot'
+    github.author = 'BOT'
     result = publisher.request_changes(job['id'], ids['user'], 'en')
     assert result['event'] == 'COMMENT'
     assert result['fallback'] == 'self_authored_comment'
@@ -233,6 +238,76 @@ def test_batch_publication_rejects_unknown_job(migrated_database, tmp_path) -> N
     engine.dispose()
 
 
+def test_approve_and_publish_resumes_pending_finding(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE agent_runner.findings SET status = 'pending' WHERE id = :id"), {'id': final_id})
+    result = publisher.approve_and_publish(final_id, ids['user'], 'en')
+    assert result['status'] == 'published'
+    assert findings.get(final_id)['status'] == 'published'
+    engine.dispose()
+
+
+def test_batch_publishes_only_approved_findings(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    second_id = uuid4()
+    with engine.begin() as connection:
+        row = connection.execute(text('SELECT * FROM agent_runner.findings WHERE id = :id'), {'id': final_id}).mappings().one()
+        values = dict(row)
+        values['id'] = second_id
+        values['title'] = 'Second finding'
+        values['line'] = 2
+        values['fingerprint'] = 'sha256:second'
+        connection.execute(insert(domain.findings), values)
+        connection.execute(text("UPDATE agent_runner.findings SET status = 'pending' WHERE id = :id"), {'id': final_id})
+    result = publisher.publish_batch(job['id'], ids['user'], 'en')
+    assert result['claimed'] == 1 and result['published'] == 1
+    assert findings.get(str(second_id))['status'] == 'published'
+    assert findings.get(final_id)['status'] == 'pending'
+    with engine.connect() as connection:
+        review_status = connection.execute(text('SELECT review_status FROM agent_runner.review_jobs WHERE id = :id'), {'id': job['id']}).scalar()
+    assert review_status == 'awaiting_review'
+    engine.dispose()
+
+
+def test_request_changes_without_findings_is_rejected(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    with pytest.raises(PublicationError) as caught:
+        publisher.request_changes(job['id'], ids['user'], 'en')
+    assert caught.value.code == 'publication.no_changes_requested'
+    assert not any(call[0] == 'create_review' for call in github.calls)
+    engine.dispose()
+
+
+def test_non_self_authored_request_changes_uses_request_changes_event(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    current = findings.get(final_id)
+    findings.decide(final_id, ids['user'], 'request_changes', 'Fix this', current['etag'])
+    github.author = 'someone-else'
+    result = publisher.request_changes(job['id'], ids['user'], 'en')
+    assert result['event'] == 'REQUEST_CHANGES'
+    assert result['fallback'] is None
+    engine.dispose()
+
+
+def test_request_changes_missing_translation_fails_before_github(migrated_database, tmp_path) -> None:
+    engine = _engine(migrated_database)
+    publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
+    current = findings.get(final_id)
+    findings.decide(final_id, ids['user'], 'request_changes', 'Fix this', current['etag'])
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE agent_runner.findings SET translations = translations - 'ko' WHERE id = :id"), {'id': final_id})
+    with pytest.raises(PublicationError) as caught:
+        publisher.request_changes(job['id'], ids['user'], 'ko')
+    assert caught.value.code == 'publication.translation_missing'
+    assert github.calls == []
+    engine.dispose()
+
+
 def test_approved_finding_is_claimed_and_published_with_attempt(migrated_database, tmp_path) -> None:
     engine = _engine(migrated_database)
     publisher, github, findings, ids, job, final_id = _approved_finding(engine, tmp_path)
@@ -251,5 +326,9 @@ def test_approved_finding_is_claimed_and_published_with_attempt(migrated_databas
         audit = connection.execute(text("SELECT metadata::text FROM platform.audit_events WHERE action = 'final_finding.published' AND target_id = :id"), {'id': final_id}).scalar_one()
     assert attempt[0] == 'succeeded' and attempt[1] == 'en' and attempt[2] == 100
     assert 'github_comment_id' in audit
+    assert 'github_comment_url' in audit
+    assert 'attempt_id' in audit
     assert 'token' not in audit
+    status = publisher.status(final_id)
+    assert not {'title', 'body', 'translations', 'evidence', 'sources'} & status.keys()
     engine.dispose()

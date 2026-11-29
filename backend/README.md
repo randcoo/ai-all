@@ -219,7 +219,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 `/api/agent-runner/v1` 的 PostgreSQL 发布路由只 Claim `approved` 或显式重试的 `failed` Final Findings，使用行锁、`publishing` 状态和 durable Attempt。GHES REST 适配器从 Workspace primary App Installation 或显式 Service Account 获取身份，固定校验 PR Head、path、line、side，并用 Finding ID + Head SHA + language marker 防止重复 inline comment。
 
-发布支持英文、中文、韩文、单条 approve-and-publish、batch、retry-failed 和状态查询。Request changes 聚合 `changes_requested` Findings；自建 PR 自动回退为 `COMMENT` Review。真实发布仍要求配置 GHES App/PAT 与 Secret resolver，默认生产依赖不可用时失败关闭，不以 mock 冒充真实验收。
+发布支持英文、中文、韩文、单条 approve-and-publish、batch、retry-failed 和状态查询。Request changes 聚合 `changes_requested` Findings；自建 PR 自动回退为 `COMMENT` Review。生产 GHES client 支持 `env://` 与 `file://` Secret reference、RS256 App JWT 和 Installation token；缺失 Secret 或 Repository binding 时失败关闭，真实验收仍需有效 GHES App/PAT。
 
 ## 文档导航
 

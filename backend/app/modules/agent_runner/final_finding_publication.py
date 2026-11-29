@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -35,6 +36,18 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
+_PUBLICATION_LOCK_NAMESPACE = 0x4E455841
+
+
+def _advisory_key(value: str) -> tuple[int, int]:
+    identifier = UUID(value)
+    values = (
+        int.from_bytes(identifier.bytes[:4], "big"),
+        int.from_bytes(identifier.bytes[4:8], "big"),
+    )
+    return tuple(value if value < 2**31 else value - 2**32 for value in values)
+
+
 class FinalFindingPublicationService:
     def __init__(
         self,
@@ -48,6 +61,69 @@ class FinalFindingPublicationService:
 
     def _now(self) -> datetime:
         return datetime.now(timezone.utc)
+
+    @contextmanager
+    def _finding_guard(self, finding_id: str):
+        _, key = _advisory_key(finding_id)
+        connection = self.engine.connect()
+        try:
+            connection.execute(
+                text("SELECT pg_advisory_lock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+                {"namespace": _PUBLICATION_LOCK_NAMESPACE, "key": key},
+            )
+            connection.commit()
+            yield
+        finally:
+            try:
+                connection.rollback()
+                connection.execute(
+                    text("SELECT pg_advisory_unlock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+                    {"namespace": _PUBLICATION_LOCK_NAMESPACE, "key": key},
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+    @contextmanager
+    def _job_guard(self, job_id: str):
+        _, key = _advisory_key(job_id)
+        namespace = _PUBLICATION_LOCK_NAMESPACE + 1
+        connection = self.engine.connect()
+        try:
+            connection.execute(
+                text("SELECT pg_advisory_lock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+                {"namespace": namespace, "key": key},
+            )
+            connection.commit()
+            yield
+        finally:
+            try:
+                connection.rollback()
+                connection.execute(
+                    text("SELECT pg_advisory_unlock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+                    {"namespace": namespace, "key": key},
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+    @staticmethod
+    def _try_finding_lock(connection, finding_id: str) -> bool:
+        _, key = _advisory_key(finding_id)
+        return bool(
+            connection.execute(
+                text("SELECT pg_try_advisory_lock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+                {"namespace": _PUBLICATION_LOCK_NAMESPACE, "key": key},
+            ).scalar_one()
+        )
+
+    @staticmethod
+    def _unlock_finding(connection, finding_id: str) -> None:
+        _, key = _advisory_key(finding_id)
+        connection.execute(
+            text("SELECT pg_advisory_unlock(CAST(:namespace AS integer), CAST(:key AS integer))"),
+            {"namespace": _PUBLICATION_LOCK_NAMESPACE, "key": key},
+        )
 
     @staticmethod
     def _language(language: str) -> PublicationLanguage:
@@ -77,7 +153,7 @@ class FinalFindingPublicationService:
             metadata={"actor": actor, **(metadata or {})},
         ))
 
-    def _claim(self, finding_id: str, actor: str, language: PublicationLanguage) -> dict[str, Any]:
+    def _claim(self, finding_id: str, actor: str, language: PublicationLanguage, *, allow_failed: bool = False) -> dict[str, Any]:
         now = self._now()
         try:
             with self.engine.begin() as connection:
@@ -104,8 +180,8 @@ class FinalFindingPublicationService:
                         "github_comment_url": finding["github_comment_url"],
                         "already_published": True,
                     }
-                if finding["status"] not in {"approved", "failed"}:
-                    raise PublicationError(409, "publication.not_approved", "Only approved or failed Findings can be published")
+                if finding["status"] != "approved" and not (allow_failed and finding["status"] == "failed"):
+                    raise PublicationError(409, "publication.not_approved", "Only approved Findings can be published; failed Findings require explicit retry")
                 job = connection.execute(
                     select(domain.review_jobs).where(domain.review_jobs.c.id == finding["job_id"])
                 ).mappings().one()
@@ -130,8 +206,9 @@ class FinalFindingPublicationService:
                     "head_sha": job["head_sha"],
                     "marker": marker,
                 }
+                attempt_id = uuid4()
                 connection.execute(insert(domain.finding_publication_attempts).values(
-                    id=uuid4(),
+                    id=attempt_id,
                     finding_id=finding_id,
                     attempt_number=attempt_number,
                     status="running",
@@ -148,6 +225,7 @@ class FinalFindingPublicationService:
                 ))
                 self._audit(connection, actor, "final_finding.publication_claimed", finding_id, job["workspace_id"], {
                     "attempt_number": attempt_number,
+                    "attempt_id": str(attempt_id),
                     "language": language,
                     "job_id": str(job["id"]),
                     "head_sha": job["head_sha"],
@@ -157,6 +235,7 @@ class FinalFindingPublicationService:
                     "job": dict(job),
                     "repository": dict(repository),
                     "attempt_number": attempt_number,
+                    "attempt_id": str(attempt_id),
                     "language": language,
                     "marker": marker,
                 }
@@ -222,9 +301,11 @@ class FinalFindingPublicationService:
                 self._refresh_job(connection, job["id"], now)
                 self._audit(connection, actor, action, finding_id, job["workspace_id"], {
                     "attempt_number": claim["attempt_number"],
+                    "attempt_id": claim["attempt_id"],
                     "language": claim["language"],
                     "job_id": str(job["id"]),
                     "github_comment_id": comment["id"] if comment else None,
+                    "github_comment_url": comment["html_url"] if comment else None,
                     "error_code": error.code if error else None,
                 })
         except PublicationError:
@@ -249,14 +330,14 @@ class FinalFindingPublicationService:
         ).scalars())
         if "failed" in statuses:
             review_status = "partial_failed"
-        elif "changes_requested" in statuses:
-            review_status = "changes_requested"
         elif statuses and all(status == "published" for status in statuses):
             review_status = "published"
-        elif "published" in statuses or "approved" in statuses:
-            review_status = "approved"
-        else:
+        elif "pending" in statuses:
             review_status = "awaiting_review"
+        elif "changes_requested" in statuses:
+            review_status = "changes_requested"
+        else:
+            review_status = "approved"
         connection.execute(update(domain.review_jobs).where(domain.review_jobs.c.id == job_id).values(
             review_status=review_status,
             updated_at=now,
@@ -267,9 +348,22 @@ class FinalFindingPublicationService:
         finding_id: str,
         actor: str,
         language: PublicationLanguage = "en",
+        *,
+        _retry: bool = False,
+    ) -> dict[str, Any]:
+        with self._finding_guard(finding_id):
+            return self._publish_locked(finding_id, actor, language, _retry=_retry)
+
+    def _publish_locked(
+        self,
+        finding_id: str,
+        actor: str,
+        language: PublicationLanguage = "en",
+        *,
+        _retry: bool = False,
     ) -> dict[str, Any]:
         language = self._language(language)
-        claim = self._claim(finding_id, actor, language)
+        claim = self._claim(finding_id, actor, language, allow_failed=_retry)
         if claim.get("already_published"):
             return claim
         repository_id = str(claim["repository"]["id"])
@@ -312,9 +406,14 @@ class FinalFindingPublicationService:
         return self.publish(finding_id, actor, language)
 
     def _require_job(self, job_id: str) -> None:
-        with self.engine.connect() as connection:
-            if connection.execute(select(domain.review_jobs.c.id).where(domain.review_jobs.c.id == job_id)).first() is None:
-                raise PublicationError(404, "publication.job_not_found", "Review Job not found")
+        try:
+            with self.engine.connect() as connection:
+                if connection.execute(select(domain.review_jobs.c.id).where(domain.review_jobs.c.id == job_id)).first() is None:
+                    raise PublicationError(404, "publication.job_not_found", "Review Job not found")
+        except PublicationError:
+            raise
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
 
     def publish_batch(
         self,
@@ -362,12 +461,20 @@ class FinalFindingPublicationService:
         results = []
         for finding_id in finding_ids:
             try:
-                results.append(self.publish(str(finding_id), actor, language))
+                results.append(self.publish(str(finding_id), actor, language, _retry=True))
             except PublicationError as exc:
                 results.append({"id": str(finding_id), "status": "failed", "error_code": exc.code})
         return {"retried": len(finding_ids), "results": results}
 
-    def recover_stale(self, actor: str, *, older_than_seconds: int = 300) -> dict[str, Any]:
+    def recover_stale(self, actor: str, *, older_than_seconds: int = 900) -> dict[str, Any]:
+        try:
+            return self._recover_stale(actor, older_than_seconds=older_than_seconds)
+        except PublicationError:
+            raise
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
+
+    def _recover_stale(self, actor: str, *, older_than_seconds: int = 900) -> dict[str, Any]:
         if older_than_seconds <= 0:
             raise PublicationError(400, "publication.recovery_window_invalid", "Recovery window must be positive")
         now = self._now()
@@ -389,45 +496,108 @@ class FinalFindingPublicationService:
                     domain.finding_publication_attempts.c.started_at < cutoff,
                     domain.findings.c.status == "publishing",
                 )
-                .with_for_update(skip_locked=True)
             ).mappings().all()
             for row in rows:
-                finding = connection.execute(
-                    select(domain.findings).where(domain.findings.c.id == row["finding_id"]).with_for_update()
-                ).mappings().one()
-                connection.execute(update(domain.finding_publication_attempts).where(
-                    domain.finding_publication_attempts.c.finding_id == row["finding_id"],
-                    domain.finding_publication_attempts.c.attempt_number == row["attempt_number"],
-                ).values(
-                    status="failed",
-                    error="publication.interrupted",
-                    finished_at=now,
-                ))
-                connection.execute(update(domain.findings).where(domain.findings.c.id == row["finding_id"]).values(
-                    status="failed",
-                    version=finding["version"] + 1,
-                    publish_error="publication.interrupted",
-                    updated_at=now,
-                ))
-                self._refresh_job(connection, row["job_id"], now)
-                self._audit(connection, actor, "final_finding.publication_recovered", str(row["finding_id"]), row["workspace_id"], {
-                    "attempt_number": row["attempt_number"],
-                    "job_id": str(row["job_id"]),
-                    "error_code": "publication.interrupted",
-                })
-                recovered += 1
+                if not self._try_finding_lock(connection, str(row["finding_id"])):
+                    continue
+                try:
+                    finding = connection.execute(
+                        select(domain.findings).where(domain.findings.c.id == row["finding_id"]).with_for_update()
+                    ).mappings().one()
+                    if finding["status"] != "publishing":
+                        continue
+                    connection.execute(update(domain.finding_publication_attempts).where(
+                        domain.finding_publication_attempts.c.finding_id == row["finding_id"],
+                        domain.finding_publication_attempts.c.attempt_number == row["attempt_number"],
+                    ).values(
+                        status="failed",
+                        error="publication.interrupted",
+                        finished_at=now,
+                    ))
+                    connection.execute(update(domain.findings).where(domain.findings.c.id == row["finding_id"]).values(
+                        status="failed",
+                        version=finding["version"] + 1,
+                        publish_error="publication.interrupted",
+                        updated_at=now,
+                    ))
+                    self._refresh_job(connection, row["job_id"], now)
+                    self._audit(connection, actor, "final_finding.publication_recovered", str(row["finding_id"]), row["workspace_id"], {
+                        "attempt_number": row["attempt_number"],
+                        "job_id": str(row["job_id"]),
+                        "error_code": "publication.interrupted",
+                    })
+                    recovered += 1
+                finally:
+                    self._unlock_finding(connection, str(row["finding_id"]))
         return {"recovered": recovered}
 
     def status(self, finding_id: str) -> dict[str, Any]:
         finding = self.findings.get(finding_id)
-        with self.engine.connect() as connection:
-            attempts = connection.execute(
-                select(domain.finding_publication_attempts)
-                .where(domain.finding_publication_attempts.c.finding_id == finding_id)
-                .order_by(domain.finding_publication_attempts.c.attempt_number.desc())
-            ).mappings().all()
-        finding["attempts"] = [_jsonable(dict(row)) for row in attempts]
-        return finding
+        try:
+            with self.engine.connect() as connection:
+                attempts = connection.execute(
+                    select(domain.finding_publication_attempts)
+                    .where(domain.finding_publication_attempts.c.finding_id == finding_id)
+                    .order_by(domain.finding_publication_attempts.c.attempt_number.desc())
+                ).mappings().all()
+        except SQLAlchemyError as exc:
+            raise PublicationError(503, "publication.storage_unavailable", "Publication storage is unavailable") from exc
+        return {
+            "id": finding["id"],
+            "job_id": finding["job_id"],
+            "status": finding["status"],
+            "version": finding["version"],
+            "etag": finding["etag"],
+            "github_comment_id": finding["github_comment_id"],
+            "github_comment_url": finding["github_comment_url"],
+            "publish_error": finding["publish_error"],
+            "attempts": [_jsonable(dict(row)) for row in attempts],
+        }
+
+    def _record_request_changes(
+        self,
+        connection,
+        actor: str,
+        job: dict[str, Any],
+        finding_id: str,
+        review: dict[str, Any],
+        language: PublicationLanguage,
+        *,
+        recovered: bool,
+    ) -> dict[str, Any]:
+        now = self._now()
+        event = review.get("event") or "COMMENT"
+        fallback = "self_authored_comment" if event == "COMMENT" else None
+        connection.execute(update(domain.review_jobs).where(domain.review_jobs.c.id == job["id"]).values(
+            request_changes_review_id=review["id"],
+            request_changes_review_url=review["html_url"],
+            request_changes_review_event=event,
+            request_changes_review_fallback=fallback,
+            review_status="changes_requested",
+            updated_at=now,
+        ))
+        self._audit(
+            connection,
+            actor,
+            "final_finding.request_changes_recovered" if recovered else "final_finding.request_changes_submitted",
+            finding_id,
+            job["workspace_id"],
+            {
+                "job_id": str(job["id"]),
+                "review_id": review["id"],
+                "review_url": review["html_url"],
+                "event": event,
+                "fallback": fallback,
+                "language": language,
+            },
+        )
+        return {
+            **review,
+            "event": event,
+            "fallback": fallback,
+            "already_requested": recovered,
+            "recovered": recovered,
+        }
 
     def request_changes(
         self,
@@ -436,35 +606,39 @@ class FinalFindingPublicationService:
         language: PublicationLanguage = "en",
     ) -> dict[str, Any]:
         language = self._language(language)
-        now = self._now()
         try:
-            with self.engine.begin() as connection:
-                job = connection.execute(
-                    select(domain.review_jobs).where(domain.review_jobs.c.id == job_id).with_for_update()
-                ).mappings().first()
-                if job is None:
-                    raise PublicationError(404, "publication.job_not_found", "Review Job not found")
-                if job["status"] != "completed":
-                    raise PublicationError(409, "publication.job_not_completed", "Review Job must be completed before Request changes")
-                if job["request_changes_review_id"]:
-                    return {
-                        "id": job["request_changes_review_id"],
-                        "html_url": job["request_changes_review_url"],
-                        "event": job["request_changes_review_event"],
-                        "fallback": job["request_changes_review_fallback"],
-                        "already_requested": True,
-                    }
-                rows = connection.execute(
-                    select(domain.findings).where(
-                        domain.findings.c.job_id == job_id,
-                        domain.findings.c.status == "changes_requested",
-                    ).order_by(domain.findings.c.created_at, domain.findings.c.id)
-                ).mappings().all()
-                if not rows:
-                    raise PublicationError(409, "publication.no_changes_requested", "No Findings are marked as changes requested")
-                repository = connection.execute(
-                    select(domain.repositories).where(domain.repositories.c.id == job["repository_id"])
-                ).mappings().one()
+            with self._job_guard(job_id):
+                with self.engine.connect() as connection:
+                    job = connection.execute(
+                        select(domain.review_jobs).where(domain.review_jobs.c.id == job_id)
+                    ).mappings().first()
+                    if job is None:
+                        raise PublicationError(404, "publication.job_not_found", "Review Job not found")
+                    if job["status"] != "completed":
+                        raise PublicationError(409, "publication.job_not_completed", "Review Job must be completed before Request changes")
+                    if job["request_changes_review_id"]:
+                        return {
+                            "id": job["request_changes_review_id"],
+                            "html_url": job["request_changes_review_url"],
+                            "event": job["request_changes_review_event"],
+                            "fallback": job["request_changes_review_fallback"],
+                            "already_requested": True,
+                        }
+                    rows = connection.execute(
+                        select(domain.findings).where(
+                            domain.findings.c.job_id == job_id,
+                            domain.findings.c.status == "changes_requested",
+                        ).order_by(domain.findings.c.created_at, domain.findings.c.id)
+                    ).mappings().all()
+                    if not rows:
+                        raise PublicationError(409, "publication.no_changes_requested", "No Findings are marked as changes requested")
+                    if language != "en" and any(
+                        language not in (row["translations"] or {}) for row in rows
+                    ):
+                        raise PublicationError(409, "publication.translation_missing", f"{language} translation is not available")
+                    repository = connection.execute(
+                        select(domain.repositories).where(domain.repositories.c.id == job["repository_id"])
+                    ).mappings().one()
                 repository_id = str(repository["id"])
                 pull_request = self.github.get_pull_request(repository_id, job["pr_number"])
                 if pull_request["head_sha"] != job["head_sha"]:
@@ -472,32 +646,18 @@ class FinalFindingPublicationService:
                 marker = f"<!-- nexa-agent-runner:request-changes:{job_id} -->"
                 existing = self.github.find_review_by_marker(repository_id, job["pr_number"], marker)
                 if existing is not None:
-                    event = existing.get("event") or "COMMENT"
-                    fallback = "self_authored_comment" if event == "COMMENT" else None
-                    connection.execute(update(domain.review_jobs).where(domain.review_jobs.c.id == job_id).values(
-                        request_changes_review_id=existing["id"],
-                        request_changes_review_url=existing["html_url"],
-                        request_changes_review_event=event,
-                        request_changes_review_fallback=fallback,
-                        review_status="changes_requested",
-                        updated_at=now,
-                    ))
-                    self._audit(connection, actor, "final_finding.request_changes_recovered", str(rows[0]["id"]), job["workspace_id"], {
-                        "job_id": job_id,
-                        "review_id": existing["id"],
-                        "event": event,
-                        "fallback": fallback,
-                        "language": language,
-                    })
-                    return {
-                        **existing,
-                        "event": event,
-                        "fallback": fallback,
-                        "already_requested": True,
-                        "recovered": True,
-                    }
+                    with self.engine.begin() as connection:
+                        return self._record_request_changes(
+                            connection,
+                            actor,
+                            dict(job),
+                            str(rows[0]["id"]),
+                            existing,
+                            language,
+                            recovered=True,
+                        )
                 viewer = self.github.get_authenticated_user(repository_id)
-                self_authored = viewer == pull_request["author"]
+                self_authored = viewer.casefold() == pull_request["author"].casefold()
                 event = "COMMENT" if self_authored else "REQUEST_CHANGES"
                 findings = [{**dict(row), "severity": row["severity"].upper()} for row in rows]
                 body = build_request_changes_body(job_id, findings, language)
@@ -510,28 +670,28 @@ class FinalFindingPublicationService:
                     body,
                     event,
                 )
-                fallback = "self_authored_comment" if self_authored else None
-                connection.execute(update(domain.review_jobs).where(domain.review_jobs.c.id == job_id).values(
-                    request_changes_review_id=review["id"],
-                    request_changes_review_url=review["html_url"],
-                    request_changes_review_event=event,
-                    request_changes_review_fallback=fallback,
-                    review_status="changes_requested",
-                    updated_at=now,
-                ))
-                self._audit(connection, actor, "final_finding.request_changes_submitted", str(rows[0]["id"]), job["workspace_id"], {
-                    "job_id": job_id,
-                    "review_id": review["id"],
-                    "event": event,
-                    "fallback": fallback,
-                    "language": language,
-                })
-                return {
-                    **review,
-                    "event": event,
-                    "fallback": fallback,
-                    "already_requested": False,
-                }
+                review["event"] = event
+                with self.engine.begin() as connection:
+                    current = connection.execute(
+                        select(domain.review_jobs).where(domain.review_jobs.c.id == job_id).with_for_update()
+                    ).mappings().one()
+                    if current["request_changes_review_id"]:
+                        return {
+                            "id": current["request_changes_review_id"],
+                            "html_url": current["request_changes_review_url"],
+                            "event": current["request_changes_review_event"],
+                            "fallback": current["request_changes_review_fallback"],
+                            "already_requested": True,
+                        }
+                    return self._record_request_changes(
+                        connection,
+                        actor,
+                        dict(current),
+                        str(rows[0]["id"]),
+                        review,
+                        language,
+                        recovered=False,
+                    )
         except PublicationError:
             raise
         except SQLAlchemyError as exc:

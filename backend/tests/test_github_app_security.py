@@ -20,6 +20,8 @@ def test_host_validation_rejects_public_github_and_bad_hosts() -> None:
 
 def test_secret_references_reject_raw_material() -> None:
     assert validate_secret_ref('k8s://nexa/github-app-private-key') == 'k8s://nexa/github-app-private-key'
+    assert validate_secret_ref('env://NEXA_GITHUB_APP_KEY') == 'env://NEXA_GITHUB_APP_KEY'
+    assert validate_secret_ref('file:///run/secrets/github-app-key') == 'file:///run/secrets/github-app-key'
     for value in ('-----BEGIN PRIVATE KEY-----', 'ghp_raw_token', 'plain-secret'):
         with pytest.raises(GitHubAppError):
             validate_secret_ref(value)

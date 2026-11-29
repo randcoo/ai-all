@@ -125,11 +125,11 @@ Prompt 明确要求：
 ### 4.7 Final Finding 发布边界
 
 - 只有 `approved` 或显式重试的 `failed` Final Finding 可 Claim；Claim 使用行锁、`publishing` 状态和 durable Attempt，Pending Finding 不会触发 GitHub 请求。
-- GitHub 身份来自 Workspace primary App Installation 或显式 Service Account；App token 失败不会静默切换 PAT，read-only Repository 不能发布。
-- GHES REST 请求固定使用 `https://{host}/api/v3`，拒绝重定向，限制响应大小，不把 token 写入 URL、日志、Audit 或错误响应。
-- 发布前校验实时 PR Head 与 Job Head 一致，并使用 Finding ID + Head SHA + language 的确定性 marker 做重复评论恢复。
-- inline 评论固定使用 PR Head、path、line、RIGHT/LEFT；多语言缺失时失败关闭，不静默回退英文。
-- Attempt、Finding、Job review 状态与 Audit 原子更新；GitHub 原始响应和 stderr 不作为错误持久化。
+- GitHub 身份来自 Workspace primary App Installation 或显式 Service Account；App token 失败不会静默切换 PAT，read-only Repository 不能发布。Repository 与 Installation 必须属于同一 GHES Enterprise。
+- GHES REST 请求固定使用 `https://{host}/api/v3`，拒绝重定向，限制响应大小，不把 token 写入 URL、日志、Audit 或错误响应。生产 Secret resolver 仅接受 `env://` 或 `file://` 引用；App JWT 使用 RS256，安装 token 通过 GHES API 获取。
+- 发布前校验实时 PR Head 与 Job Head 一致，并使用 Finding ID + Head SHA + language 的确定性 marker 做重复评论恢复。marker 按完整行精确匹配并分页直到空页或重复页，不做子串误判。
+- inline 评论固定使用 PR Head、path、line、RIGHT/LEFT；多语言缺失时在 GitHub 调用前返回 409，不静默回退英文。
+- Attempt、Finding、Job review 状态与 Audit 原子更新；发布使用 Finding 级 advisory lock，Request changes 使用 Job 级 advisory lock，网络调用不持有数据库事务。GitHub 原始响应和 stderr 不作为错误持久化。
 - Request changes 只聚合 `changes_requested` Findings；自建 PR 使用 `COMMENT` 回退，Review ID/URL 防止重复提交。
 
 ## 5. 子进程凭据隔离

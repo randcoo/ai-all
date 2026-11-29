@@ -596,4 +596,4 @@ Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记
 
 发布前会校验实时 PR Head 与 Job Head 一致，并使用确定性 marker 检查已有 inline comment。`zh`/`ko` 翻译缺失时返回 409，不静默回退英文。Request changes 只处理 `changes_requested` Findings；自建 PR 返回 `event=COMMENT` 与 `fallback=self_authored_comment`。
 
-GHES 身份来自 Workspace primary App Installation 或显式 Service Account。真实发布需要配置 GitHub client 与 Secret resolver；默认不可用时返回 503，不会回退到公共 GitHub CLI 登录态。
+GHES 身份来自 Workspace primary App Installation 或显式 Service Account。生产 client 支持 `env://NAME` 与 `file:///absolute/path` Secret reference、RS256 App JWT 和 Installation token；Secret 缺失、Repository/Installation 跨 GHES host 或 binding inactive 时返回 503/409，不会回退到公共 GitHub CLI 登录态。

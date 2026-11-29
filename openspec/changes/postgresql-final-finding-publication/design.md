@@ -32,21 +32,21 @@ Alternatives considered:
 
 ### 2. Publication adapter seam
 
-`GitHubPublicationAdapter` resolves the Workspace-bound GHES Installation token or explicit Service Account token and exposes only the operations needed here: current PR metadata, comment listing/marker lookup, inline comment creation, and Review creation. App token failure never silently changes identity. Adapter errors are normalized to sanitized permanent/transient codes.
+`GitHubPublicationAdapter` resolves the Workspace-bound GHES Installation token or explicit Service Account token and exposes only the operations needed here: current PR metadata, comment/review marker lookup, inline comment creation, and Review creation. Repository and Installation must share the same Enterprise. Production wiring uses an RS256 App JWT client and an `env://`/`file://` Secret resolver. App token failure never silently changes identity. Adapter errors are normalized to sanitized permanent/transient codes.
 
 ### 3. Atomic claim and external call
 
-A transaction locks the Final Finding, validates eligibility, increments its version, transitions it to `publishing`, creates the next Attempt with pinned Head/language, and audits the claim. The GitHub request occurs after commit. A second transaction locks the Attempt/Finding and records either `published` with GitHub ID/URL or `failed` with a sanitized error. Crashes between call and finalization are recovered through marker preflight and explicit retry/reaper behavior.
+A transaction locks the Final Finding, validates eligibility, increments its version, transitions it to `publishing`, creates the next Attempt with pinned Head/language, and audits the claim. A session-level Finding advisory lock remains held across the bounded GitHub call, while no database transaction remains open. A second transaction locks the Attempt/Finding and records either `published` with GitHub ID/URL or `failed` with a sanitized error. Crashes between call and finalization are recovered through marker preflight and the stale-Attempt endpoint, which cannot reap a live lock holder.
 
 ### 4. Idempotency and language
 
-The marker is deterministic from Final Finding ID, Job Head SHA, and language. Before posting, the adapter lists PR comments and matches the exact marker. A successful response persists the comment ID/URL. Batch operations return per-finding results and never roll back unrelated successes. Published findings are returned as already-published idempotent successes.
+The marker is deterministic from Final Finding ID, Job Head SHA, and language. Before posting, the adapter lists PR comments and matches the exact marker line, paginating until an empty or repeated page. A successful response persists the comment ID/URL. Batch operations return per-finding results and never roll back unrelated successes. Published findings are returned as already-published idempotent successes.
 
 Rendering uses concise Markdown with severity, title, body, suggestion, and marker; it omits redundant file/line metadata because the comment is already inline. `zh`/`ko` require the approved translation and never silently fall back to English.
 
 ### 5. Request changes
 
-Request changes reads only `changes_requested` Final Findings for the Job, verifies the live PR Head matches the pinned Job Head, and submits one Review with the selected language. If the PR author is the authenticated GitHub user, the event becomes `COMMENT` and the response includes `self_authored_comment`. A stored Review ID/URL prevents duplicate submission.
+Request changes reads only `changes_requested` Final Findings for the Job, verifies the live PR Head matches the pinned Job Head, and submits one Review with the selected language. A Job-level session advisory lock serializes submitters without holding a database transaction during network calls. If the PR author is the authenticated GitHub user using case-insensitive login comparison, the event becomes `COMMENT` and the response includes `self_authored_comment`. A stored Review ID/URL and exact marker preflight prevent duplicate submission.
 
 ### 6. State and recovery
 

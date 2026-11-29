@@ -7,7 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import create_engine
 
 from app.core.security import require_api_key
-from app.modules.github_app.service import GitHubAppService, UnavailableGitHubClient, UnavailableSecretResolver
+from app.modules.agent_runner.github_publication_adapter import UrllibGitHubClient
+from app.modules.github_app.client import GitHubAppClient
+from app.modules.github_app.secrets import EnvironmentSecretResolver
+from app.modules.github_app.service import GitHubAppService
 
 
 router = APIRouter(prefix='/api/integrations/v1/github', tags=['github-app'])
@@ -61,8 +64,13 @@ def get_github_app_service() -> Iterator[GitHubAppService]:
         from app.modules.github_app.errors import GitHubAppError
         raise GitHubAppError(503, 'github_app.storage_unavailable', 'DATABASE_URL is not configured')
     engine = create_engine(url)
+    resolver = EnvironmentSecretResolver()
     try:
-        yield GitHubAppService(engine, UnavailableGitHubClient(), UnavailableSecretResolver())
+        yield GitHubAppService(
+            engine,
+            GitHubAppClient(engine, resolver, UrllibGitHubClient()),
+            resolver,
+        )
     finally:
         engine.dispose()
 

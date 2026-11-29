@@ -55,6 +55,16 @@ flowchart LR
 
 Poller 使用 REST core API，不使用额度较低的 Search API。手动 `/admin/poll` 与后台 Poller 共用限流和幂等逻辑。
 
+### 3.1 GHES 发布 Secret reference
+
+GitHub App private key、webhook Secret 和 Service Account PAT 只保存 reference。生产 resolver 支持：
+
+- `env://NAME`：从进程环境变量读取，值不得写入仓库或文档；
+- `file:///absolute/path`：读取绝对路径文件，建议权限不宽于 `0600`；
+- `k8s://` 与 `secret://`：保留给集群 Secret resolver 扩展，当前生产 resolver 返回 503，不会静默跳过。
+
+GitHub App client 使用 private key 生成 RS256 JWT，再向 `https://{GHES_HOST}/api/v3/app/installations/{id}/access_tokens` 获取 Installation token。Repository 与 Installation 必须属于同一 Enterprise，Workspace binding 必须 active primary。
+
 ## 4. Qoder 配置
 
 | 变量 | 默认值 | 说明 |

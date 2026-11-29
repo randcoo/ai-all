@@ -29,6 +29,16 @@ The system SHALL resolve GitHub access through the Workspace's active primary Gi
 - **WHEN** a Final Finding's Workspace has no active GitHub connection for its Repository
 - **THEN** publication fails with a sanitized configuration error and no Secret is returned
 
+#### Scenario: Cross-enterprise Installation
+
+- **WHEN** a Repository and its Installation belong to different GHES Enterprise instances
+- **THEN** publication fails before token issuance or HTTP requests
+
+#### Scenario: Production Secret reference
+
+- **WHEN** a configured `env://` or `file://` Secret reference is unavailable
+- **THEN** token issuance fails closed with 503 and no fallback identity is used
+
 ### Requirement: Pinned inline publication
 
 The system SHALL publish an inline comment to the originating Repository and PR using the pinned Head SHA, repository-relative path, positive line, and LEFT/RIGHT side. The system SHALL NOT substitute the current PR Head after the Job was created.
@@ -49,7 +59,7 @@ The system SHALL support `en`, `zh`, and `ko` publication and SHALL use the sele
 
 ### Requirement: Idempotent publication
 
-The system SHALL derive a deterministic marker from Final Finding ID, Job Head SHA, and publication language. Before posting, it SHALL check for an existing marker; after a successful API response, it SHALL persist GitHub comment ID/URL. Retrying the same marker SHALL return the existing publication rather than create a duplicate.
+The system SHALL derive a deterministic marker from Final Finding ID, Job Head SHA, and publication language. Before posting, it SHALL check for an existing marker by exact full-line matching and exhaustive pagination until an empty or repeated page; after a successful API response, it SHALL persist GitHub comment ID/URL. Retrying the same marker SHALL return the existing publication rather than create a duplicate.
 
 #### Scenario: Response lost after GitHub accepted comment
 
@@ -86,4 +96,9 @@ The system SHALL expose authenticated single/batch publish, retry-failed, public
 #### Scenario: Publication audit
 
 - **WHEN** a publication is claimed, succeeds, or fails
-- **THEN** Audit identifies the actor, Final Finding, Job, Attempt, language, outcome, and sanitized error code only
+- **THEN** Audit identifies the actor, Final Finding, Job, Attempt, language, outcome, sanitized error code, and GitHub URL when available
+
+#### Scenario: Stale Attempt recovery
+
+- **WHEN** a publishing Attempt exceeds the recovery window and holds no active publication advisory lock
+- **THEN** an authenticated recovery endpoint marks it failed and makes the Finding eligible for explicit retry

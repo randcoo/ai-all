@@ -18,8 +18,10 @@ def validate_host(host: str) -> str:
 
 
 def validate_secret_ref(reference: str) -> str:
-    if not isinstance(reference, str) or not reference.startswith(('k8s://', 'secret://')):
+    if not isinstance(reference, str) or not reference.startswith(('k8s://', 'secret://', 'env://', 'file://')):
         raise GitHubAppError(400, "github_app.secret_ref_invalid", "A deployment Secret reference is required")
+    if reference.startswith(('env://', 'file://')) and not reference.split('://', 1)[1]:
+        raise GitHubAppError(400, "github_app.secret_ref_invalid", "Secret reference target is required")
     if '-----BEGIN' in reference or re.search(r'\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]', reference):
         raise GitHubAppError(400, "github_app.secret_ref_invalid", "Raw Secret material is not accepted")
     return reference
