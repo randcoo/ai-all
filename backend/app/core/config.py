@@ -3,6 +3,9 @@ from pathlib import Path
 
 APP_NAME = os.getenv("APP_NAME", "Nexa")
 SQLITE_PATH = os.getenv("SQLITE_PATH", "./data/nexa.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+MIGRATOR_DATABASE_URL = os.getenv("MIGRATOR_DATABASE_URL", "")
+AUDIT_RETENTION_DATABASE_URL = os.getenv("AUDIT_RETENTION_DATABASE_URL", "")
 API_KEY = os.getenv("API_KEY", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")

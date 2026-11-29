@@ -11,7 +11,7 @@ flowchart LR
     Env[Environment Variables] --> Config[core/config.py]
     Example[.env.example] --> Docs[人工参考]
     Config --> API[FastAPI / CORS / Public URL]
-    Config --> DB[SQLite Path]
+    Config --> DB[SQLite Demo / PostgreSQL Baseline]
     Config --> Worker[Worker Count / Timeout]
     Config --> Poller[GitHub Polling]
     Config --> Qoder[Qoder CLI]
@@ -27,7 +27,10 @@ flowchart LR
 | `APP_NAME` | `Nexa` | 应用名称 |
 | `API_KEY` | 空，启动时必需 | 管理 API 鉴权 Key |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | 创建 Job 返回的 status URL 前缀 |
-| `SQLITE_PATH` | `./data/nexa.db` | SQLite 文件路径 |
+| `SQLITE_PATH` | `./data/nexa.db` | 当前 Demo/offline 运行时使用的 SQLite 文件 |
+| `DATABASE_URL` | 空 | PostgreSQL Runtime DSN；baseline 阶段不切换现有运行时 |
+| `MIGRATOR_DATABASE_URL` | 空 | Alembic Migrator DSN |
+| `AUDIT_RETENTION_DATABASE_URL` | 空 | Audit Retention DSN |
 | `WORK_ROOT` | `/tmp/nexa` | clone/fetch 临时目录 |
 | `COMMAND_TIMEOUT_SECONDS` | `900` | Git/Qoder 子进程超时 |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 允许的前端 Origin，逗号分隔 |
@@ -68,7 +71,28 @@ Poller 使用 REST core API，不使用额度较低的 Search API。手动 `/adm
 
 关闭 Worker 后 API 和 Poller 仍可运行，Job 会保持 queued。Worker 状态可通过 `/admin/workers` 查看。
 
-## 6. 本地开发示例
+## 6. PostgreSQL baseline
+
+PostgreSQL 16 的 `ai_factory` 是后续 canonical 数据层。当前 change 只建立 greenfield baseline，不导入 SQLite 数据，也不改变现有 Demo 运行时。
+
+```bash
+export NEXA_MIGRATOR_PASSWORD='<local-only-password>'
+export NEXA_RUNTIME_PASSWORD='<local-only-password>'
+export NEXA_AUDIT_RETENTION_PASSWORD='<local-only-password>'
+psql "$POSTGRES_ADMIN_URL" -v ON_ERROR_STOP=1 -f backend/db/bootstrap_roles.sql
+
+export MIGRATOR_DATABASE_URL='postgresql+psycopg://nexa_migrator:<password>@127.0.0.1:5432/ai_factory'
+(cd backend && alembic upgrade head)
+(cd backend && python -m app.db.verify --json)
+```
+
+- `nexa_migrator`：拥有 schema 并执行 DDL、种子和 grants。
+- `nexa_runtime`：只有业务表 DML，不能执行 DDL。
+- `nexa_audit_retention`：只能删除 `platform.audit_events`。
+- Alembic 使用 `public.alembic_version` 和事务级 advisory lock。
+- 正常应用启动不执行 DDL；baseline 通过 roll-forward 恢复。
+
+## 7. 本地开发示例
 
 ```bash
 export API_KEY=dev-key
@@ -89,7 +113,7 @@ export GITHUB_POLL_ENABLED=1
 export GITHUB_POLL_REPOSITORIES="randcoo/ai-factory"
 ```
 
-## 7. Kubernetes 配置
+## 8. Kubernetes 配置
 
 Secret 需要三个键：
 
@@ -99,10 +123,12 @@ Secret 需要三个键：
 
 Deployment 将 Secret 映射为环境变量，并将 SQLite 路径放在 PVC。不要在 YAML 中直接写真实 Token。
 
-## 8. 配置检查清单
+## 9. 配置检查清单
 
 - `API_KEY` 已设置且不是示例值；
-- `SQLITE_PATH` 位于持久化目录；
+- `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
+- PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
+- `SQLITE_PATH` 位于当前 Demo 持久化目录；
 - `WORK_ROOT` 可写且不在仓库内；
 - Worker 数量不超过 2；
 - Poller 仓库格式为 `owner/repo`；

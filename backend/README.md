@@ -1,6 +1,6 @@
 # Nexa Backend
 
-> Python + FastAPI 后端，负责 GitHub PR 轮询、Qoder Review、SQLite 队列、人工审核状态机和 GitHub 评论发布。
+> Python + FastAPI 后端，负责 GitHub PR 轮询、Qoder Review、SQLite Demo 队列、PostgreSQL greenfield baseline、人工审核状态机和 GitHub 评论发布。
 
 [返回项目首页](../README.md) · [开发代理约定](../AGENTS.md) · [运行手册](../docs/RUNBOOK.md)
 
@@ -35,7 +35,10 @@ flowchart LR
 | Python 3.11+ | 运行语言 |
 | FastAPI | REST API、依赖注入、OpenAPI |
 | Pydantic 2 | 请求与 Review Schema 校验 |
-| SQLite | 队列、幂等、状态和轮询游标 |
+| SQLite | 当前 Demo/offline 队列、幂等、状态和轮询游标 |
+| PostgreSQL 16 | 后续 canonical `ai_factory` 数据层 |
+| SQLAlchemy 2 | PostgreSQL Core metadata |
+| Alembic | advisory-locked、事务化 schema baseline |
 | Uvicorn | ASGI 服务 |
 | GitHub CLI | PR 轮询与 GitHub API |
 | Git | 克隆仓库、拉取 PR Head、生成 diff |
@@ -51,6 +54,10 @@ backend/
 │   ├── core/
 │   │   ├── config.py                 环境变量配置
 │   │   └── security.py               API Key 鉴权
+│   ├── db/
+│   │   ├── schema.py                 PostgreSQL 三 schema Core metadata
+│   │   ├── migrations.py            Alembic advisory lock
+│   │   └── verify.py                baseline drift/seed/privilege verifier
 │   └── modules/agent_runner/
 │       ├── router.py                 HTTP API
 │       ├── models.py                 创建 Review 请求模型
@@ -64,6 +71,8 @@ backend/
 │       ├── github.py                 gh CLI 与评论/Review 发布
 │       └── publication.py            人工批准后的发布编排
 ├── tests/                            自动化测试
+├── alembic/                          PostgreSQL 迁移环境与 baseline
+├── db/bootstrap_roles.sql            Migrator/Runtime/Retention bootstrap
 ├── requirements.txt                  运行时依赖
 └── requirements-dev.txt              测试依赖
 ```
@@ -113,9 +122,9 @@ Qoder Desktop 登录态不能直接供独立 CLI 使用。容器环境推荐注�
 
 ## 核心设计
 
-### 1. SQLite 就是队列
+### 1. SQLite Demo 与 PostgreSQL baseline
 
-Nexa 不依赖 Redis、RQ 或消息中间件。Job Claim 和 Finding 发布 Claim 都通过 `BEGIN IMMEDIATE` 保证原子性。
+当前运行路径使用 SQLite，Job Claim 和 Finding 发布 Claim 通过 `BEGIN IMMEDIATE` 保证原子性。后续 canonical 数据层是 PostgreSQL 16 `ai_factory`，已提供独立 Alembic baseline、45 张表、角色权限、不可变触发器、种子和 verifier；baseline change 不切换运行时，也不导入 SQLite 数据。
 
 ### 2. Worker 上限为 2
 
@@ -139,7 +148,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 | --- | --- |
 | [架构与请求生命周期](docs/architecture.md) | 模块边界、线程模型、端到端时序、扩展方式 |
 | [API 参考](docs/api.md) | 路由、鉴权、请求/响应、错误码、调用示例 |
-| [SQLite 数据模型](docs/data-model.md) | ER 图、表字段、迁移、Job/Finding 状态机 |
+| [SQLite Demo 与 PostgreSQL 数据模型](docs/data-model.md) | ER 图、表字段、迁移、Job/Finding 状态机 |
 | [配置参考](docs/configuration.md) | 环境变量、默认值、本地与 Kubernetes 配置 |
 | [安全模型](docs/security.md) | 信任边界、路径约束、符号链接、凭据隔离 |
 | [测试指南](docs/testing.md) | 测试分层、运行命令、Fixture、变更覆盖要求 |
@@ -149,6 +158,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ```bash
 # 后端测试
 (cd backend && python -m pytest -q)
+
+# PostgreSQL baseline（先配置 MIGRATOR_DATABASE_URL）
+(cd backend && alembic upgrade head)
+(cd backend && python -m app.db.verify --json)
 
 # 启动 API
 (cd backend && uvicorn app.main:app --reload --port 8000)

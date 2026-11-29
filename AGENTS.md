@@ -50,10 +50,10 @@ flowchart TB
 ### 3.1 数据与并发
 
 - 不引入 Redis、RQ、RabbitMQ 或其他外部队列。
-- SQLite 是任务和状态的唯一持久化来源，保持 WAL 模式。
-- Job Claim、Finding 发布 Claim 必须使用 `BEGIN IMMEDIATE` 保证原子性。
-- Review Worker 最多两个；新增部署副本前必须重新设计 SQLite 并发方案。
-- Kubernetes 必须保持 `replicas: 1`、`Recreate` 和 `ReadWriteOnce` PVC。
+- 当前 Demo/offline 运行时使用 SQLite，保持 WAL 模式；Job Claim、Finding 发布 Claim 使用 `BEGIN IMMEDIATE`。
+- PostgreSQL 16 `ai_factory` 是后续 canonical 数据层，使用 SQLAlchemy Core metadata 和 Alembic baseline；baseline 阶段不切换运行时，也不导入 SQLite 数据。
+- PostgreSQL 的 Migrator/Runtime/Audit Retention 角色必须分离；应用启动不得执行 DDL。
+- 当前 SQLite Demo 的 Kubernetes 部署保持 `replicas: 1`、`Recreate` 和 `ReadWriteOnce` PVC；后续 PostgreSQL Reviewer 目标为两个固定 Pods、one Task per Pod、PostgreSQL Leases。
 
 ### 3.2 人工审核
 
@@ -116,11 +116,12 @@ docker build -t nexa:qoder-poll .
 - 使用 Python 类型注解和 Pydantic 模型。
 - 每个业务模块包含自己的 `router.py`、`models.py`、`db.py` 和服务文件，避免跨模块直接访问内部表。
 - HTTP 层负责鉴权、参数校验和错误映射；业务服务负责状态流转；`db.py` 负责事务和持久化。
-- 新增数据库字段时：
+- SQLite Demo 新增数据库字段时：
   1. 更新 `_SCHEMA`；
   2. 在 `init_db()` 增加向后兼容迁移；
   3. 更新读写函数和测试；
   4. 如字段进入 API，同步前端类型。
+- PostgreSQL 变更必须更新 `backend/app/db/schema.py`、新增 Alembic revision，并运行空库升级、`app.db.verify`、约束/权限/不可变测试；不得用运行时 `create_all()` 或 additive `ALTER TABLE` 替代迁移。
 - Review Schema 修改必须同步 `reviews.py` 与 `review_schema.json`。
 - 子进程调用必须设置超时、固定参数和最小化环境变量。
 - 不记录完整 Prompt、Token、Authorization Header 或敏感环境变量。
@@ -142,6 +143,7 @@ docker build -t nexa:qoder-poll .
 | --- | --- |
 | API 或状态机 | 后端测试、OpenAPI 路径、错误码 |
 | SQLite 字段 | 新库创建、旧库迁移、读写回归 |
+| PostgreSQL schema/migration | 空库 upgrade、verifier、约束、角色权限、不可变性、advisory lock、roll-forward |
 | Qoder / GitHub 子进程 | 参数、环境变量隔离、超时、异常输出 |
 | Findings UI | Vitest、TypeScript build、Playwright |
 | 发布格式 | Marker、截断、语言、幂等、无位置冗余 |

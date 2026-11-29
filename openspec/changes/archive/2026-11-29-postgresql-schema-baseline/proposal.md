@@ -32,4 +32,4 @@ None.
 - PostgreSQL 16 development/test infrastructure and migration tests.
 - Deployment configuration and database documentation.
 - No frontend behavior, GitHub publication behavior, Provider execution, or SQLite data migration is included.
-- Primary references: [PostgreSQL schema design](../../../docs/wayfinder/assets/postgresql-schema-design.md), [migration design](../../../docs/wayfinder/assets/postgresql-migration-design.md), and [Manifest contract](../../../docs/wayfinder/assets/prompt-skill-manifest-design.md).
+- Primary references: [PostgreSQL schema design](../../../../docs/wayfinder/assets/postgresql-schema-design.md), [migration design](../../../../docs/wayfinder/assets/postgresql-migration-design.md), and [Manifest contract](../../../../docs/wayfinder/assets/prompt-skill-manifest-design.md).

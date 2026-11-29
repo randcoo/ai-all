@@ -1,8 +1,8 @@
-# SQLite 数据模型与状态机
+# SQLite Demo 与 PostgreSQL Baseline 数据模型
 
 [返回后端总览](../README.md) · [API 参考](api.md) · [架构](architecture.md)
 
-## 1. 为什么直接使用 SQLite
+## 1. 为什么 MVP demo 使用 SQLite
 
 Nexa 的 MVP 只有一个部署副本，任务量以 PR Review 为主。SQLite 已经能提供：
 
@@ -13,6 +13,8 @@ Nexa 的 MVP 只有一个部署副本，任务量以 PR Review 为主。SQLite �
 - Poller ETag 和限流退避状态。
 
 因此不引入 Redis、RQ 或其他消息中间件。数据库使用 WAL 模式，写事务使用 `BEGIN IMMEDIATE`。
+
+> 当前运行路径仍是 SQLite Demo/offline adapter。后续 canonical 数据层是 PostgreSQL 16 `ai_factory`，通过独立 Alembic baseline 建立；本 change 不切换运行时，也不导入 SQLite 数据。
 
 ## 2. ER 图
 
@@ -215,6 +217,8 @@ stateDiagram-v2
 
 ## 8. 数据库迁移
 
+### 8.1 SQLite Demo
+
 `init_db()` 先执行 `_SCHEMA`，再检查现有列并执行 `ALTER TABLE`。新增字段时必须同时支持：
 
 - 全新数据库；
@@ -225,6 +229,19 @@ stateDiagram-v2
 - 回归测试。
 
 不要删除旧字段或直接改列名，优先使用向后兼容迁移。
+
+### 8.2 PostgreSQL Baseline
+
+PostgreSQL baseline 由 `backend/alembic/versions/0001_baseline.py` 定义，使用 `backend/app/db/schema.py` 的 SQLAlchemy Core metadata：
+
+- `platform`、`integrations`、`agent_runner` 三套 schema；
+- 45 张表、原生 ENUM、JSONB、UUID、`timestamptz`；
+- 外键、CHECK、partial unique、queue/lease、lineage 和 GIN 索引；
+- Prompt/Skill 发布不可变、Review Job/Task/Synthesis 快照不可变触发器；
+- Provider 与 Issue Catalog 种子；
+- Migrator/Runtime/Audit Retention 最小权限 grants。
+
+执行 `alembic upgrade head` 后运行 `python -m app.db.verify --json`。verifier 检查 schema、表、ENUM、索引、种子、revision 和角色权限；应用启动不得执行 DDL。
 
 ## 9. 运维注意
 

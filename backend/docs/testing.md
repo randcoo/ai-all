@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**106**。
+当前后端测试数量：**106 个 SQLite/API 测试 + 8 个 PostgreSQL baseline 测试**。配置 PostgreSQL 集成 URL 时总计 **114 passed**。
 
 ### 前端单元与组件测试
 
@@ -67,6 +67,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | --- | --- | --- |
 | Schema 单测 | `backend/tests/test_models.py`、`test_tasks.py` | 请求校验、Prompt、Qoder envelope |
 | SQLite 集成 | `test_db.py`、`test_publication.py` | 迁移、Claim、状态机、幂等、发布 |
+| PostgreSQL baseline | `tests/postgresql/test_baseline.py` | 空库升级、schema/seed、约束、不可变性、权限、advisory lock、drift、roll-forward |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |
@@ -80,6 +81,20 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 ### SQLite
 
 数据库测试使用 `tmp_path` 和 monkeypatch 替换 `SQLITE_PATH`，每个测试创建独立数据库，不触碰开发数据。
+
+### PostgreSQL
+
+PostgreSQL 集成测试使用独立的 `nexa_baseline_test` 数据库，不会触碰开发库。先启动 PostgreSQL 16 并执行 `backend/db/bootstrap_roles.sql`，然后设置四个 URL：
+
+```bash
+export NEXA_TEST_POSTGRES_ADMIN_URL='postgresql+psycopg://postgres:<password>@127.0.0.1:5432/postgres'
+export NEXA_TEST_POSTGRES_MIGRATOR_URL='postgresql+psycopg://nexa_migrator:<password>@127.0.0.1:5432/ai_factory'
+export NEXA_TEST_POSTGRES_RUNTIME_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
+export NEXA_TEST_POSTGRES_RETENTION_URL='postgresql+psycopg://nexa_audit_retention:<password>@127.0.0.1:5432/ai_factory'
+(cd backend && python -m pytest tests/postgresql -q)
+```
+
+未配置 URL 时该目录测试会跳过；CI 必须配置并运行，不能把跳过视为通过。
 
 ### 子进程
 
@@ -153,6 +168,7 @@ Worker 状态测试注入假线程对象，覆盖 alive、idle、busy 和 stoppe
 
 | 变更 | 必须补充 |
 | --- | --- |
+| 新数据库能力 | 空库迁移、约束、权限、drift 与回归 |
 | 新 API | 鉴权、成功、404/409/422 |
 | 新字段 | 新库、旧库迁移、序列化 |
 | 新状态 | 合法转换、非法转换、恢复 |

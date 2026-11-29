@@ -146,16 +146,35 @@ Qoder 输出分两层：
 - Request changes 保存 Review ID/URL，重复提交返回已有 Review；
 - 自建 PR 自动回退为 COMMENT，避免 GitHub 拒绝后静默失败。
 
-## 8. 部署安全
+## 8. PostgreSQL 权限边界
+
+PostgreSQL baseline 使用三个独立角色：
+
+| 角色 | 权限 |
+| --- | --- |
+| `nexa_migrator` | 拥有 `platform`、`integrations`、`agent_runner`，执行 DDL、种子和 grants |
+| `nexa_runtime` | 业务表 DML；`platform.audit_events` 只有 INSERT/SELECT；无 DDL |
+| `nexa_audit_retention` | 仅 `platform.audit_events` 的 SELECT/DELETE；不能修改业务表 |
+
+额外数据库防护：
+
+- Alembic 使用事务级 advisory lock，同一数据库只能有一个 Migration Job；
+- baseline DDL 与种子在事务中执行，失败全部回滚；
+- Prompt/Skill published/archived 内容不可更新；
+- Review Job/Task/Synthesis 执行快照不可更新；
+- Audit Events 禁止 UPDATE，DELETE 只允许 Retention 角色；
+- 应用启动不执行 DDL，不使用 Superuser 或共享 Migrator 凭据。
+
+## 9. 部署安全
 
 - 容器默认非 Root 用户；
 - Secret 通过 Kubernetes Secret 注入；
 - `.env.example` 和 `secret.example.yaml` 只能包含占位符；
-- 单副本、`Recreate`、PVC 避免 SQLite 多写；
+- 当前 SQLite Demo 使用单副本、`Recreate`、PVC；PostgreSQL target 使用两个固定 Reviewer Pods 和 Task leases；
 - 当前 Qoder 路径约束是应用层防护，不等同于完整 OS 沙箱；
 - Kubernetes 为 Qoder 运行所需 namespace 能力配置了 `SYS_ADMIN` 和 unconfined seccomp，部署前需要结合集群安全策略评估。
 
-## 9. 安全检查清单
+## 10. 安全检查清单
 
 修改安全相关代码时确认：
 
@@ -164,6 +183,7 @@ Qoder 输出分两层：
 - 没有记录完整环境变量或 Authorization Header；
 - 路径与符号链接测试仍然通过；
 - SQLite Claim 仍使用 `BEGIN IMMEDIATE`；
+- PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
 - 新 API 有鉴权和错误码测试；
 - 新评论格式保留 marker；
 - 新配置不会把默认值变成真实凭据；

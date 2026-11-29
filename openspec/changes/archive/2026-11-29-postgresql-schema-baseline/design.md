@@ -2,7 +2,7 @@
 
 ## Context
 
-See [proposal.md](proposal.md) for motivation and [the PostgreSQL schema design](../../../docs/wayfinder/assets/postgresql-schema-design.md) for the complete relational model. The current application uses SQLite for demo/offline development; this change adds the greenfield PostgreSQL foundation without cutting over runtime behavior.
+See [proposal.md](proposal.md) for motivation and [the PostgreSQL schema design](../../../../docs/wayfinder/assets/postgresql-schema-design.md) for the complete relational model. The current application uses SQLite for demo/offline development; this change adds the greenfield PostgreSQL foundation without cutting over runtime behavior.
 
 The implementation must satisfy [PostgreSQL persistence](specs/database/postgresql-persistence/spec.md) and [database migrations](specs/operations/database-migrations/spec.md).
 

@@ -1,0 +1,46 @@
+name: backend
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ai_factory
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ai_factory"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NEXA_TEST_POSTGRES_ADMIN_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
+      NEXA_TEST_POSTGRES_MIGRATOR_URL: postgresql+psycopg://nexa_migrator:test-migrator@127.0.0.1:5432/ai_factory
+      NEXA_TEST_POSTGRES_RUNTIME_URL: postgresql+psycopg://nexa_runtime:test-runtime@127.0.0.1:5432/ai_factory
+      NEXA_TEST_POSTGRES_RETENTION_URL: postgresql+psycopg://nexa_audit_retention:test-retention@127.0.0.1:5432/ai_factory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Bootstrap database roles
+        env:
+          NEXA_MIGRATOR_PASSWORD: test-migrator
+          NEXA_RUNTIME_PASSWORD: test-runtime
+          NEXA_AUDIT_RETENTION_PASSWORD: test-retention
+        run: psql postgresql://postgres:postgres@127.0.0.1:5432/ai_factory -v ON_ERROR_STOP=1 -f backend/db/bootstrap_roles.sql
+      - name: Run backend and PostgreSQL baseline tests
+        working-directory: backend
+        run: python -m pytest -q
