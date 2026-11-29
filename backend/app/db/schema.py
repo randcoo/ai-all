@@ -43,7 +43,7 @@ def json_column(name: str, *, nullable: bool = False, default: bool = False) -> 
     kwargs = {"nullable": nullable}
     if default:
         kwargs["server_default"] = text("'{}'::jsonb")
-    return Column(name, JSONB, **kwargs)
+    return Column(name, JSONB(none_as_null=True), **kwargs)
 
 
 metadata = MetaData(

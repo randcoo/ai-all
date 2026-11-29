@@ -1,0 +1,93 @@
+# Spec Delta
+
+## Purpose
+
+Defines how Nexa snapshots Review Plans into distributed Review Tasks and coordinates two fixed Reviewer Pods through PostgreSQL. It ensures each Task has reproducible configuration, only one active claimant, bounded retry, and accurate parent state.
+
+## ADDED Requirements
+
+### Requirement: Immutable Plan-to-Task snapshots
+
+The system SHALL create one Review Task per Plan Item and SHALL snapshot role, required/order, Worker Profile, Model Profile, Provider, Credential, Prompt, Skill, and runtime policy at Job creation.
+
+#### Scenario: Plan changes after Job creation
+
+- **WHEN** a Plan Item or published manifest changes after a Job is created
+- **THEN** existing Task snapshots remain unchanged
+
+### Requirement: Exact credential snapshot
+
+The system SHALL snapshot the Job creator's active Credential ID/version/owner/Provider/KEK metadata and SHALL reject Job creation when no active matching Credential exists.
+
+#### Scenario: Missing active Credential
+
+- **WHEN** the creator has no active Credential for a Plan Item Provider
+- **THEN** Job creation fails atomically and creates no Job or Task
+
+### Requirement: Required-first FIFO claims
+
+The system SHALL claim queued Tasks with `FOR UPDATE SKIP LOCKED`, ordering required Tasks first, then Plan order, retry time, queue time, and ID.
+
+#### Scenario: Two Workers claim concurrently
+
+- **WHEN** two Workers claim at the same time
+- **THEN** they receive different Tasks or one receives no Task
+
+### Requirement: One current Task per Worker
+
+The system SHALL prevent a Worker with a current running Task from claiming another Task.
+
+#### Scenario: Busy Worker claims again
+
+- **WHEN** a Worker already has a running Task
+- **THEN** the claim returns no Task
+
+### Requirement: Lease and heartbeat
+
+The system SHALL set a bounded Lease on claim and extend it on valid Worker heartbeat.
+
+#### Scenario: Heartbeat from wrong Worker
+
+- **WHEN** a Worker heartbeats a Task claimed by another Worker
+- **THEN** the heartbeat is rejected and the Lease is not extended
+
+### Requirement: Expired-Lease recovery
+
+The system SHALL requeue or fail expired running Tasks according to retry budget and SHALL clear stale Worker assignment.
+
+#### Scenario: Lease expires
+
+- **WHEN** a running Task Lease expires
+- **THEN** the Reaper records the failed Attempt and applies retry or terminal failure
+
+### Requirement: Durable Attempts and retry
+
+The system SHALL create an Attempt for every claim and SHALL permit at most three automatic transient retries before terminal failure unless a human resets the budget.
+
+#### Scenario: Human retry
+
+- **WHEN** an authorized human retries a failed Task
+- **THEN** the Task is requeued with the same snapshot and retry budget reset to three
+
+### Requirement: Parent state derivation
+
+The system SHALL derive Job state from Task states: queued, running, aggregating, completed, failed, or partial_failed.
+
+#### Scenario: Required Task permanently fails
+
+- **WHEN** a required Task exhausts retries
+- **THEN** the Job becomes `partial_failed` and no automatic completion occurs
+
+#### Scenario: Optional Task fails
+
+- **WHEN** an Optional Task fails permanently
+- **THEN** the Job may still become `aggregating` after required Tasks finish
+
+### Requirement: Metadata-only API and audit
+
+The system SHALL expose Plan/Job/Task/Attempt/queue metadata without Secret values and SHALL audit create/claim/retry/recovery actions.
+
+#### Scenario: Read Task detail
+
+- **WHEN** a caller reads a Task
+- **THEN** the response includes snapshot metadata and status but no credential Secret or ciphertext

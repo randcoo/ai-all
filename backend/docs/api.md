@@ -489,3 +489,32 @@ X-Hub-Signature-256: sha256=<hmac>
 - App private key、webhook Secret、PAT 只保存 Secret reference；
 - Installation token 不通过 HTTP API 返回，也不写入 domain row；
 - PAT fallback 默认关闭，App token 失败不会静默切换身份。
+
+## 17. Review Task Queue API
+
+Base URL：`/api/agent-runner/v1`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/workspaces/{workspace_id}/review-plans` | 创建 Review Plan |
+| `POST` | `/review-plans/{plan_id}/items` | 添加 Plan Item；需要 `X-Workspace-ID` |
+| `POST` | `/workspaces/{workspace_id}/review-jobs` | 原子创建 Job/Task 快照；User 来自 `BOOTSTRAP_USER_ID` |
+| `GET` | `/review-jobs/{job_id}` | 读取 Job |
+| `GET` | `/review-jobs/{job_id}/tasks` | 读取 Tasks 与快照 |
+| `POST` | `/workers/register` | 注册 Reviewer Pod |
+| `POST` | `/workers/{worker_id}/claim` | SKIP LOCKED Claim |
+| `POST` | `/workers/{worker_id}/heartbeat` | 续租 |
+| `POST` | `/tasks/{task_id}/complete` | 完成 Task；需要 `X-Worker-ID` |
+| `POST` | `/tasks/{task_id}/fail` | 失败分类；需要 `X-Worker-ID` |
+| `POST` | `/tasks/{task_id}/retry` | 人工重试并重置预算 |
+| `POST` | `/admin/review-queue/reap` | 回收过期 Lease |
+
+队列约束：
+
+- required Task 优先，其次按 Plan order、retry time、queue time、ID；
+- 同一 Worker 同时只能持有一个 running Task；
+- Lease 为 60 秒，heartbeat 只接受当前 Worker；
+- 每次 Claim 创建 durable Attempt；
+- transient failure 最多自动重试三次，human retry 重置为三次；
+- required Task 永久失败使 Job `partial_failed`，Optional Task 失败不阻止 required 完成后的 `aggregating`；
+- Task/Job 响应只包含 snapshot metadata，不返回 Credential Secret 或 ciphertext。

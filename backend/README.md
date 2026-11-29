@@ -78,6 +78,8 @@ backend/
 │       │   ├── model_profile_router.py   Model Profile HTTP API
 │       │   ├── prompt_templates.py       Manifest、版本、变量与快照
 │       │   ├── prompt_template_router.py Prompt Template HTTP API
+│       │   ├── review_queue.py           Plan/Job/Task、Claim、Lease、重试
+│       │   ├── review_queue_router.py    Review Queue HTTP API
 │       │   ├── skill_bundles.py          Manifest、本地源验证、版本与快照
 │       │   ├── skill_bundle_router.py    Skill Bundle HTTP API
 │       │   └── publication.py            人工批准后的发布编排
@@ -187,6 +189,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 11. GitHub App Routing
 
 `/api/integrations/v1/github` 管理一个 GHES Enterprise Instance、Internal App、Installation、Workspace binding、Service Account connection 和 Repository registration。Webhook 先验证 raw-body HMAC-SHA256，再按 delivery ID 去重、Workspace binding 路由和 PR timestamp 做 stale-SHA 保护。App private key、webhook Secret 和 PAT 只保存 Secret reference；真实 token/PAT 操作需要配置 GitHub client 与 Secret resolver。
+
+### 12. Review Task Queue
+
+`/api/agent-runner/v1` 提供 Review Plan、Job、Task、Worker 注册、Claim、Heartbeat、complete/fail、human retry 和 Reaper。Job 创建时原子快照 Model/Prompt/Skill/Credential；Claim 使用 `FOR UPDATE SKIP LOCKED`，required-first FIFO，一个 Worker 同时只持有一个 Task。Lease 为 60 秒，过期按 transient failure 进入重试预算；永久失败或预算耗尽后进入人工 retry。
 
 ## 文档导航
 
