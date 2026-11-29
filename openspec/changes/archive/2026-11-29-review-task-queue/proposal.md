@@ -30,4 +30,4 @@ None.
 - New backend Review Queue module, routes, and concurrency tests.
 - Reuses `agent_runner.review_plans`, `review_plan_items`, `review_jobs`, `review_tasks`, `review_task_attempts`, `integrations.worker_instances`, and existing Model/Prompt/Skill/Credential tables.
 - Requires `DATABASE_URL`; no schema migration or Provider network calls.
-- Primary references: [Review Task aggregation model](../../../../docs/wayfinder/assets/review-task-aggregation-model.md) and [distributed Reviewer design](../../../docs/wayfinder/assets/distributed-review-worker-design.md).
+- Primary references: [Review Task aggregation model](../../../../docs/wayfinder/assets/review-task-aggregation-model.md) and [distributed Reviewer design](../../../../docs/wayfinder/assets/distributed-review-worker-design.md).

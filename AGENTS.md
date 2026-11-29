@@ -40,6 +40,7 @@ flowchart TB
 | `frontend/src/app/` | 平台 Shell、登录、Demo 切换 |
 | `frontend/src/shared/` | 通用组件和 API 客户端 |
 | `frontend/src/modules/agent-runner/` | Review 页面、类型、三语文案、Demo |
+| `frontend/src/modules/settings/` | 全局 Settings Console、类型与 Demo |
 | `frontend/tests/` | Vitest 与 Testing Library 测试 |
 | `frontend/e2e/` | Playwright 浏览器流程 |
 | `docs/` | 架构、PRD、运行手册、设计取舍 |
@@ -108,7 +109,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 ### Docker
 
 ```bash
-docker build -t nexa:qoder-poll .
+docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:qoder-poll .
 ```
 
 ## 5. 后端开发规范
@@ -130,7 +131,9 @@ docker build -t nexa:qoder-poll .
 
 - 使用 React + TypeScript，保持 `npm run build` 的类型检查通过。
 - 页面按业务模块组织，通用组件放 `frontend/src/shared/`。
-- 所有 API 调用通过 `AgentRunnerApi`；新增方法必须同时实现 Live 客户端和 Demo 客户端。
+- API 调用通过对应模块 client（如 `AgentRunnerApi`、`SettingsApi`）；新增方法必须同时实现 Live 客户端和 Demo 客户端。
+- Settings 使用代码定义、Global/Workspace scope 与 ETag；Secret 只能走 Provider Credentials/GitHub App 专用流程。
+- `VITE_WORKSPACE_ID` 指向已存在的 PostgreSQL Workspace；Settings 不可用时不得回退到本地持久化。
 - Demo 与 Live 共用页面和状态逻辑，避免两套交互分叉。
 - Findings 文案使用 `i18n.ts`，默认英文；新增语言必须同时更新类型、文案和发布端 Schema。
 - 发布、重试、Request changes 等高风险操作使用居中 `ConfirmDialog`，不使用 `window.confirm`。

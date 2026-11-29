@@ -44,11 +44,11 @@ flowchart LR
     API -->|REQUEST_CHANGES or COMMENT| GH
 ```
 
-设计目标是“单进程、单数据库、单副本”的模块化单体：
+设计目标是“模块化单体控制面 + PostgreSQL 共享数据层”：
 
-- API、轮询器、Worker 和发布服务运行在同一个 FastAPI 进程中。
-- SQLite 同时保存任务队列、Review 结果、审核状态和轮询游标。
-- Kubernetes 只运行一个副本，并使用 `Recreate` 策略避免多 Pod 同时写 SQLite。
+- API、Settings、Review Queue、Synthesis 与 Publication 按业务模块组织，当前本地验收运行在同一个 FastAPI 进程中。
+- PostgreSQL 16 的 `ai_factory` 是 canonical 数据层，保存任务队列、Review 结果、审核状态、Settings 与审计事件。
+- Kubernetes 目标拓扑使用固定 Reviewer/Publisher Pod；本地 WSL Kubernetes 部署与 Worker/Pod 验收仍在后续主线任务中。
 - 未来模块可以在 `backend/app/modules/` 和 `frontend/src/modules/` 下独立扩展。
 
 ## 技术栈
@@ -56,12 +56,12 @@ flowchart LR
 | 层 | 技术 | 用途 |
 | --- | --- | --- |
 | 后端 API | Python 3.11+、FastAPI、Pydantic | REST API、Schema 校验、OpenAPI |
-| 任务与存储 | SQLite、WAL、`BEGIN IMMEDIATE` | 持久化队列、幂等和状态机 |
-| Agent 执行 | Qoder CLI 1.1.100、Git | 拉取 PR、读取 diff、生成结构化 Review |
-| GitHub 接入 | GitHub CLI、GitHub REST API | 轮询 PR、发布 inline comment 和 Review |
-| 前端 | React 18、TypeScript、Vite | 管理 Console 与交互 Demo |
+| 任务与存储 | PostgreSQL 16、SQLAlchemy 2、Alembic | 队列、Lease、幂等、状态机、Settings 与审计 |
+| Agent 执行 | Qoder CLI、Codex CLI、Git | 只读拉取 PR、读取 diff、生成结构化 Review |
+| GitHub 接入 | GitHub App/GHES、GitHub CLI、REST API | 路由、轮询补充、inline comment 与 Review |
+| 前端 | React 18、TypeScript、Vite | Agent Runner、全局 Settings 与交互 Demo |
 | 前端测试 | Vitest、Testing Library、Playwright | 单测、组件测试、浏览器流程 |
-| 部署 | Docker、Kubernetes、PVC | 单副本容器化部署 |
+| 部署 | Docker、Kubernetes、PostgreSQL | 容器化与固定 Reviewer/Publisher Pod 目标拓扑 |
 
 ## 项目结构
 
@@ -72,7 +72,11 @@ nexa/
 │   │   ├── api/                 聚合业务模块路由
 │   │   ├── core/                配置与 API Key 鉴权
 │   │   ├── modules/
-│   │   │   └── agent_runner/    PR Review 模块
+│   │   │   ├── agent_runner/     Review Queue、Provider、Synthesis、Publication
+│   │   │   ├── settings/         Settings Registry 与 Feature Flags
+│   │   │   ├── provider_credentials/
+│   │   │   ├── github_app/
+│   │   │   └── ...
 │   │   └── main.py              应用入口与生命周期
 │   ├── tests/                   后端测试
 │   └── requirements*.txt        Python 依赖
@@ -80,7 +84,9 @@ nexa/
 │   ├── src/
 │   │   ├── app/                 平台 Shell、登录、Demo 切换
 │   │   ├── shared/              通用组件与 API 客户端
-│   │   └── modules/agent-runner/ Review 页面、类型、三语文案
+│   │   └── modules/
+│   │       ├── agent-runner/     Review 页面、类型、三语文案
+│   │       └── settings/         全局 Settings Console
 │   ├── tests/                   前端单元与组件测试
 │   └── e2e/                     Playwright 测试
 ├── docs/                        架构、PRD、运行手册与截图
@@ -117,6 +123,7 @@ source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
 
 export API_KEY=dev-key
+export DATABASE_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
 export WORKER_ENABLED=0
 export GITHUB_POLL_ENABLED=0
 
@@ -136,12 +143,22 @@ uvicorn app.main:app --reload --port 8000
 cd frontend
 npm ci
 export VITE_API_PROXY_TARGET=http://127.0.0.1:8000
+export VITE_WORKSPACE_ID='<existing-workspace-uuid>'
 npm run dev
 ```
 
 前端默认把 `/api` 代理到 `127.0.0.1:8000`。在 Console 中输入与后端一致的 `API_KEY` 即可访问真实 API。
 
-### 3. 启用真实 Qoder Review
+### 3. 使用全局 Settings Console
+
+打开 `http://localhost:5173/#/settings`（生产静态控制台为 `http://localhost:8000/console#/settings`），在平台侧栏进入 **Settings**。Console 从 Registry 加载代码定义的 Setting 与 Feature Flag，支持 Global/Workspace 编辑、ETag 冲突恢复、override 删除、变更理由和配置快照。
+
+- `VITE_WORKSPACE_ID` 必须指向 PostgreSQL 中已存在的 Workspace；当前单 Workspace 选择器只显示该上下文。
+- `platform.ui.menu.agent_runner.visible` 控制 Agent Runner 菜单；`platform.feature.agent_runner.enabled` 控制模块门禁；`agent_runner.review.enabled` 控制 Review 执行。
+- Secret 材料不会进入通用 Setting 编辑器，请使用 Provider Credentials/GitHub App 专用 API。
+- Settings API 不可用时显示 503/Retry，不会回退到 SQLite、环境变量或浏览器持久化。
+
+### 4. 启用真实 Qoder Review
 
 先准备两个独立登录态：
 
@@ -159,7 +176,6 @@ export WORKER_ENABLED=1
 export GITHUB_POLL_ENABLED=1
 export GITHUB_POLL_REPOSITORIES="owner/repository"
 export GITHUB_POLL_INTERVAL_SECONDS=300
-export SQLITE_PATH="./data/nexa.db"
 ```
 
 然后重新启动后端。Worker 会自动领取队列任务，但 Review 结果只会保存为 `pending`，必须由人类审核后才能发布。
@@ -168,18 +184,18 @@ export SQLITE_PATH="./data/nexa.db"
 
 ### 必须遵守的架构约束
 
-1. **不引入外部队列**：继续使用 SQLite，不增加 Redis、RQ、RabbitMQ 等依赖。
-2. **最多两个 Review Worker**：通过 `WORKER_THREADS` 配置，服务端限制上限为 2。
-3. **人工发布门禁不可绕过**：任何自动任务都只能生成 findings，不能直接发布评论。
-4. **单实例部署**：Kubernetes 保持 `replicas: 1`、`Recreate` 和 SQLite PVC。
-5. **Qoder 只读**：只允许 `Read`、`Grep`、`Glob`，不提供 Bash，也不允许修改仓库。
-6. **凭据隔离**：GitHub Token、Qoder PAT、API Key 和 Webhook Secret 不串用到其他子进程。
-7. **结构化输出**：新增 Review 字段时同步更新 Pydantic、JSON Schema、SQLite、前端类型和测试。
+1. **不引入外部队列**：使用 PostgreSQL `FOR UPDATE SKIP LOCKED`、Lease/Heartbeat/Reaper，不增加 Redis、RQ、RabbitMQ。
+2. **固定 Reviewer 容量**：本地 Worker 并发限制为 1–2；Kubernetes 目标拓扑使用两个固定 Reviewer Pod。
+3. **人工发布门禁不可绕过**：任何自动任务只能生成 Findings，只有人工批准后才能发布。
+4. **PostgreSQL 角色分离**：Migrator 执行 DDL，Runtime 只执行业务 DML，Retention 只能删除 Audit Events；正常启动不执行 DDL。
+5. **Qoder/Codex 只读**：Provider 只能读取被 Review 的仓库，不能修改文件或执行任意命令。
+6. **凭据隔离**：Provider Credentials 按用户版本化并以 AES-256-GCM envelope 加密，Generic Settings 不保存 Secret。
+7. **结构化输出**：新增 Review 字段时同步更新 Pydantic、JSON Schema、PostgreSQL migration、前端类型和测试。
 
 ### 代码风格
 
-- Python：使用类型注解、Pydantic 模型和清晰的模块边界；数据库迁移集中在 `init_db()`。
-- TypeScript：保持严格类型检查；API 调用统一通过 `AgentRunnerApi`，Demo 与 Live 行为一致。
+- Python：使用类型注解、Pydantic 模型和清晰的模块边界；数据库迁移集中在 `backend/alembic/versions/`。
+- TypeScript：保持严格类型检查；API 调用通过各模块 client（如 `AgentRunnerApi`、`SettingsApi`），Demo 与 Live 行为一致。
 - 测试：后端放在 `backend/tests/`，前端放在 `frontend/tests/` 和 `frontend/e2e/`。
 - 文档：命令必须可执行，链接使用相对路径，复杂流程优先使用 Mermaid 图。
 - 提交：建议使用 Conventional Commits，例如 `feat:`、`fix:`、`docs:`、`test:`。
@@ -213,7 +229,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 ## Docker 与 Kubernetes
 
 ```bash
-docker build -t nexa:qoder-poll .
+docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:qoder-poll .
 ```
 
 镜像包含 FastAPI、React 静态资源、Qoder CLI、GitHub CLI 和 Git，默认以非 Root 用户运行。

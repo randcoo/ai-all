@@ -16,5 +16,8 @@ export default defineConfig({
     url: "http://127.0.0.1:5173",
     reuseExistingServer: true,
     timeout: 30_000,
+    env: {
+      VITE_WORKSPACE_ID: "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d40",
+    },
   },
 });

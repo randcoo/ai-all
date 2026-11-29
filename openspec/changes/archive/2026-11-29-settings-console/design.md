@@ -20,9 +20,11 @@ The Settings Registry already provides code-defined definitions, typed validatio
 
 ## Decisions
 
-### 1. One Console route with grouped modules
+### 1. Approved v3 Console with a scope spine
 
-The existing application shell gains a global Settings entry. The route uses a left module rail, Workspace context selector, summary header, and dense content/detail layout. Each module block exposes list, create/edit, enable/disable, status, and links to dedicated management flows where applicable.
+The existing application shell gains a global Settings entry. The route follows the approved v3 system: platform sidebar, persistent 232px secondary module rail, and one vertical stack of full-width Settings list cards. There are no top module tabs, bento spans, uneven grids, or permanent detail panel. Edit opens a focus-managed 560px modal/drawer while the list remains visible.
+
+The signature element is a compact scope spine in each row: `Default → Global → Workspace`, with the effective source highlighted and the current ETag shown as a short fingerprint. It makes precedence and concurrency tangible without adding a separate detail panel.
 
 Alternatives considered:
 
@@ -44,7 +46,7 @@ Every mutation includes the latest ETag. A 428/409 opens a conflict panel with r
 
 ### 5. Feature Flags and navigation
 
-Effective flags are loaded with Settings and shared through the application navigation model. Optional modules can be hidden/disabled by definition, while core Review remains reachable during setup. Flag toggles require a reason and show the affected scope before confirmation.
+`platform.ui.menu.agent_runner.visible` controls the Agent Runner menu entry. `platform.feature.agent_runner.enabled` is the Global master Setting; capability Feature Flags such as `agent_runner.review.enabled` control functions inside the module. Settings and the direct Agent Runner route remain reachable during bootstrap; when the master feature is disabled, Review shows a setup gate instead of executing. Optional modules can be hidden/disabled by definition without trapping users outside Settings.
 
 ### 6. Snapshot preview
 

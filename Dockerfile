@@ -1,10 +1,11 @@
 FROM node:22-bookworm-slim AS frontend-build
 
 WORKDIR /frontend
+ARG VITE_WORKSPACE_ID
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN test -n "$VITE_WORKSPACE_ID" && npm run build
 
 
 FROM node:22-bookworm-slim
@@ -44,7 +45,6 @@ COPY --from=frontend-build /frontend/dist ./app/static
 USER nexa
 ENV HOME=/home/nexa \
     QODER_CONFIG_DIR=/data/qoder \
-    SQLITE_PATH=/data/nexa.db \
     WORK_ROOT=/tmp/nexa
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

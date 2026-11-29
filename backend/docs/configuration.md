@@ -97,7 +97,7 @@ Profile 会复制到每次执行的 Temporary `CODEX_HOME/nexa-review.config.tom
 
 ## 6. PostgreSQL baseline
 
-PostgreSQL 16 的 `ai_factory` 是后续 canonical 数据层。当前 change 只建立 greenfield baseline，不导入 SQLite 数据，也不改变现有 Demo 运行时。
+PostgreSQL 16 的 `ai_factory` 是 canonical 数据层。greenfield baseline 不导入 SQLite 数据；Settings、Review Queue、Synthesis 与 Publication 都要求 Runtime storage 可用，不提供本地持久化回退。
 
 ```bash
 export NEXA_MIGRATOR_PASSWORD='<local-only-password>'
@@ -120,7 +120,7 @@ export MIGRATOR_DATABASE_URL='postgresql+psycopg://nexa_migrator:<password>@127.
 
 ```bash
 export API_KEY=dev-key
-export SQLITE_PATH=./data/nexa.db
+export DATABASE_URL='postgresql+psycopg://nexa_runtime:<password>@127.0.0.1:5432/ai_factory'
 export WORK_ROOT=/tmp/nexa
 export WORKER_ENABLED=0
 export GITHUB_POLL_ENABLED=0
@@ -145,16 +145,15 @@ Secret 需要三个键：
 - `github-token`
 - `qoder-token`
 
-Deployment 将 Secret 映射为环境变量，并将 SQLite 路径放在 PVC。不要在 YAML 中直接写真实 Token。
+Kubernetes 目标拓扑将 API、Migration Job、固定 Reviewer Pod 与 Publisher 分离，并连接外部 PostgreSQL。不要把 SQLite 或浏览器本地状态当作 canonical Runtime；Provider Secret 通过专用 Secret/ Credential API 注入，不写入 Setting YAML。
 
 ## 9. 配置检查清单
 
 - `API_KEY` 已设置且不是示例值；
-- `DATABASE_URL` 指向 PostgreSQL Runtime role；Settings API 需要该变量，现有 SQLite Review demo 不依赖它；
+- `DATABASE_URL` 指向 PostgreSQL Runtime role；Settings API 需要该变量，Demo 使用显式内存 adapter；
 - Provider Credential API 还需要 `BOOTSTRAP_USER_ID` 和可用 KEK；缺失时返回 503；
 - `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
 - PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
-- `SQLITE_PATH` 位于当前 Demo 持久化目录；
 - `WORK_ROOT` 可写且不在仓库内；
 - Worker 数量不超过 2；
 - Poller 仓库格式为 `owner/repo`；

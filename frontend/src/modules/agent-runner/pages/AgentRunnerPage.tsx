@@ -33,9 +33,10 @@ interface ConfirmationAction {
 interface AgentRunnerPageProps {
   api: AgentRunnerApi;
   demo: boolean;
+  reviewEnabled?: boolean;
 }
 
-export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
+export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunnerPageProps) {
   const [jobs, setJobs] = useState<ReviewJob[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ReviewJobDetail | null>(null);
@@ -285,7 +286,7 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
             <Icon name="refresh" size={16} className={loading ? "spin" : ""} />
             Refresh
           </button>
-          <button className="button button-primary" onClick={() => setCreateOpen(true)}>
+          <button className="button button-primary" disabled={!reviewEnabled} onClick={() => setCreateOpen(true)}>
             <Icon name="plus" size={16} />
             New review
           </button>
@@ -300,6 +301,12 @@ export function AgentRunnerPage({ api, demo }: AgentRunnerPageProps) {
             <span>Try approving, rejecting, publishing, and retrying findings. No data leaves this browser.</span>
           </div>
           <Badge tone="purple">Sample data</Badge>
+        </div>
+      )}
+
+      {!reviewEnabled && (
+        <div className="page-notice" role="status">
+          Review execution is disabled. Existing Jobs and Findings remain available; enable the Review Feature Flag in Settings to create a new Review.
         </div>
       )}
 

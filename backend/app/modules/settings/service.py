@@ -134,7 +134,7 @@ class SettingsService:
                 ),
             }
 
-        if definition.scope == "workspace":
+        if definition.scope == "workspace" and definition.inherits_global:
             global_definition = REGISTRY.get_setting(definition.key, "global")
             global_row = self._setting_row(connection, global_definition, None)
             if global_row is not None:

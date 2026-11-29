@@ -6,7 +6,7 @@ Nexa already has a typed, audited Settings Registry API, but the production Cons
 
 ## What Changes
 
-- Add a global Settings Console route with grouped module navigation, Workspace context, dense management layout, and responsive behavior.
+- Add a global Settings Console route with approved v3 secondary module navigation, Workspace context, full-width list cards, focused edit modal, and responsive behavior.
 - List code-defined Settings and Feature Flags with effective value/source, schema version, scope, enabled state, and clear Global vs Workspace override indicators.
 - Add typed editors for supported Setting types, Global/Workspace create/update/delete, and Feature Flag enable/disable with mandatory reason.
 - Send ETags as `If-Match`, surface 428/409 conflicts with refresh/reapply guidance, and render RFC 9457 field errors without losing the user's draft.
@@ -32,4 +32,4 @@ Nexa already has a typed, audited Settings Registry API, but the production Cons
 - Secret values remain outside generic Settings and are never rendered from metadata-only APIs.
 - Real mutation acceptance requires PostgreSQL Runtime storage and valid API credentials; unavailable storage must remain a visible 503 state rather than a local-only fallback.
 
-Primary reference: [Settings Registry canonical spec](../../specs/platform/settings-registry/spec.md) and the approved Settings v3 interaction direction.
+Primary reference: [Settings Registry canonical spec](../../../specs/platform/settings-registry/spec.md) and the approved Settings v3 interaction direction.

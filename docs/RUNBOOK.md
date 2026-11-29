@@ -78,7 +78,7 @@ qoder login
 ## 4. Docker
 
 ```bash
-docker build -t nexa:qoder-poll .
+docker build --build-arg VITE_WORKSPACE_ID='<existing-workspace-uuid>' -t nexa:qoder-poll .
 docker run --rm -p 8000:8000 \
   -e API_KEY=dev-key \
   -e GITHUB_TOKEN \

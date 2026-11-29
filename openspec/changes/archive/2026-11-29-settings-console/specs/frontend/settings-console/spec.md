@@ -8,7 +8,7 @@ Defines the production Settings Console experience for configuring Nexa modules 
 
 ### Requirement: Grouped administrative navigation
 
-The system SHALL provide a global Settings route with grouped module navigation and a Workspace context selector. The layout SHALL use the available detail workspace for dense management content rather than nesting a second Settings page inside Settings.
+The system SHALL provide a global Settings route with grouped module navigation and a Workspace context selector. It SHALL follow the approved v3 secondary sidebar and full-width vertical card stack, with edits in a focused modal/drawer rather than a permanent blank detail panel.
 
 #### Scenario: Open Settings
 
@@ -91,7 +91,7 @@ The system SHALL provide a configuration snapshot preview containing effective v
 
 ### Requirement: Feature-driven navigation
 
-The system SHALL derive module menu/function visibility from effective Feature Flags while keeping core Review navigation available during initial setup.
+The system SHALL use the menu Setting `platform.ui.menu.agent_runner.visible` for Agent Runner menu visibility, the Global master Setting `platform.feature.agent_runner.enabled` for module access, and capability Feature Flags for module functions. Settings and the direct Agent Runner route SHALL remain reachable during bootstrap; a disabled master feature SHALL show a setup gate instead of executing Review.
 
 #### Scenario: Optional module disabled
 

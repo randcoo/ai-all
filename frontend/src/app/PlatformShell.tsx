@@ -5,16 +5,21 @@ import { Badge } from "../shared/components/Badge";
 interface PlatformShellProps {
   children: ReactNode;
   demo: boolean;
+  route: "agent-runner" | "settings";
+  agentRunnerVisible: boolean;
+  configurationError: string | null;
+  onNavigate: (route: "agent-runner" | "settings") => void;
   onDisconnect: () => void;
 }
+
+export type PlatformRoute = "agent-runner" | "settings";
 
 const modules: {
   name: string;
   icon: IconName;
-  active?: boolean;
   soon?: boolean;
 }[] = [
-  { name: "Agent Runner", icon: "bot", active: true },
+  { name: "Agent Runner", icon: "bot" },
   { name: "Works Bot", icon: "grid", soon: true },
   { name: "Message Platform", icon: "message", soon: true },
   { name: "Graphify", icon: "graph", soon: true },
@@ -23,12 +28,16 @@ const modules: {
 export function PlatformShell({
   children,
   demo,
+  route,
+  agentRunnerVisible,
+  configurationError,
+  onNavigate,
   onDisconnect,
 }: PlatformShellProps) {
   return (
     <div className="platform-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Nexa home">
+        <a className="brand" href="#/agent-runner" aria-label="Nexa home" onClick={(event) => { event.preventDefault(); onNavigate("agent-runner"); }}>
           <span className="brand-mark">N</span>
           <span>
             <strong>Nexa</strong>
@@ -47,18 +56,31 @@ export function PlatformShell({
 
         <nav className="module-nav" aria-label="Platform modules">
           <p className="nav-label">Modules</p>
-          {modules.map((module) => (
+          {modules.filter((module) => module.name !== "Agent Runner" || agentRunnerVisible).map((module) => (
             <button
               key={module.name}
-              className={`nav-item ${module.active ? "active" : ""}`}
-              disabled={!module.active}
-              aria-current={module.active ? "page" : undefined}
+              className={`nav-item ${module.name === "Agent Runner" && route === "agent-runner" ? "active" : ""}`}
+              disabled={module.name !== "Agent Runner"}
+              aria-current={module.name === "Agent Runner" && route === "agent-runner" ? "page" : undefined}
+              onClick={() => module.name === "Agent Runner" && onNavigate("agent-runner")}
             >
               <Icon name={module.icon} />
               <span>{module.name}</span>
               {module.soon && <small>Soon</small>}
             </button>
           ))}
+        </nav>
+
+        <nav className="module-nav" aria-label="Platform administration">
+          <p className="nav-label">Administration</p>
+          <button
+            className={`nav-item ${route === "settings" ? "active" : ""}`}
+            aria-current={route === "settings" ? "page" : undefined}
+            onClick={() => onNavigate("settings")}
+          >
+            <Icon name="grid" />
+            <span>Settings</span>
+          </button>
         </nav>
 
         <div className="sidebar-spacer" />
@@ -91,7 +113,7 @@ export function PlatformShell({
           <div className="breadcrumbs">
             <span>Workspace</span>
             <Icon name="chevron" size={13} />
-            <strong>Agent Runner</strong>
+            <strong>{route === "settings" ? "Settings" : "Agent Runner"}</strong>
           </div>
           <div className="topbar-actions">
             {demo && <Badge tone="purple">Demo mode</Badge>}
@@ -104,7 +126,10 @@ export function PlatformShell({
             <span className="user-avatar">OP</span>
           </div>
         </header>
-        <main className="page-content">{children}</main>
+        <main className="page-content">
+          {configurationError && <div className="page-error" role="alert">{configurationError}</div>}
+          {children}
+        </main>
       </div>
     </div>
   );

@@ -47,6 +47,27 @@ def test_precedence_delete_fallback_and_snapshot(migrated_database) -> None:
     engine.dispose()
 
 
+def test_workspace_only_setting_resolves_default_and_override(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    workspace_id = _workspace(engine)
+    service = SettingsService(engine)
+    key = "agent_runner.poll.enabled"
+
+    default = service.resolve_setting(key, workspace_id, actor_role="member")
+    assert default["effective_value"] is False
+    assert default["source"] == "default"
+
+    updated = service.update_setting("workspace", workspace_id, key, True, default["etag"], "admin")
+    assert updated["effective_value"] is True
+    assert updated["source"] == "workspace"
+
+    service.delete_setting("workspace", workspace_id, key, updated["etag"], "admin")
+    fallback = service.resolve_setting(key, workspace_id, actor_role="member")
+    assert fallback["effective_value"] is False
+    assert fallback["source"] == "default"
+    engine.dispose()
+
+
 def test_etag_missing_stale_and_role_boundaries(migrated_database) -> None:
     engine = create_engine(migrated_database)
     workspace_id = _workspace(engine)
