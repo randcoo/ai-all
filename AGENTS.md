@@ -188,7 +188,7 @@ docker build -t nexa:qoder-poll .
 
 ## 9. Git 与文档
 
-- 每个本地 commit 完成后必须推送到 `origin/main`（`git push origin HEAD:main`）；不得强制推送，不得跳过 Git Hooks。
+- 每个本地 commit 完成后必须推送到 `origin/main`（`git -c http.version=HTTP/1.1 push origin HEAD:main`）；不得强制推送，不得跳过 Git Hooks。
 - 暂存文件时明确列出路径，避免误提交 `.env`、凭据、日志、`node_modules`、`.venv` 和缓存。
 - 提交信息使用 Conventional Commits，例如 `feat:`、`fix:`、`docs:`、`test:`。
 - 文档命令必须与当前仓库一致；复杂概念配 Mermaid 图或截图。
