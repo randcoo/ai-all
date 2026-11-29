@@ -155,7 +155,7 @@ Qoder Desktop 登录态不能直接供独立 CLI 使用。容器环境推荐注�
 
 ### 1. SQLite Demo 与 PostgreSQL baseline
 
-当前运行路径使用 SQLite，Job Claim 和 Finding 发布 Claim 通过 `BEGIN IMMEDIATE` 保证原子性。后续 canonical 数据层是 PostgreSQL 16 `ai_factory`，已提供独立 Alembic baseline、45 张表、角色权限、不可变触发器、种子和 verifier；baseline change 不切换运行时，也不导入 SQLite 数据。
+当前运行路径使用 SQLite，Job Claim 和 Finding 发布 Claim 通过 `BEGIN IMMEDIATE` 保证原子性。后续 canonical 数据层是 PostgreSQL 16 `ai_factory`，已提供独立 Alembic baseline、47 张表、角色权限、不可变触发器、种子和 verifier；baseline change 不切换运行时，也不导入 SQLite 数据。
 
 ### 2. Worker 上限为 2
 

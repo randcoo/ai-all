@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -66,6 +67,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+def request_validation_error_handler(_: Request, _exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "type": "urn:nexa:problem:request.invalid",
+            "title": "Request validation failed",
+            "status": 422,
+            "code": "request.invalid",
+            "detail": "Request headers or body are invalid",
+        },
+        media_type="application/problem+json",
+    )
 
 
 @app.exception_handler(SettingsError)

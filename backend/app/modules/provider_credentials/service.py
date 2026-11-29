@@ -212,7 +212,7 @@ class CredentialService:
         except SQLAlchemyError:
             pass
 
-    def resolve(self, snapshot: dict[str, Any]) -> ResolvedCredential:
+    def resolve(self, snapshot: dict[str, Any], *, require_active: bool = False) -> ResolvedCredential:
         required = ("credential_id", "credential_version", "credential_owner_user_id", "provider_code", "credential_kek_version")
         if any(key not in snapshot for key in required):
             raise CredentialError(400, "credential.snapshot_invalid", "Credential snapshot is incomplete")
@@ -232,7 +232,8 @@ class CredentialService:
         if row["status"] == "revoked":
             self._record_failure("credential.resolve_rejected", snapshot, "revoked")
             raise CredentialError(403, "credential.revoked", "Credential is revoked")
-        if row["status"] not in {"active", "decrypt_only"}:
+        allowed_statuses = {"active"} if require_active else {"active", "decrypt_only"}
+        if row["status"] not in allowed_statuses:
             self._record_failure("credential.resolve_rejected", snapshot, row["status"])
             raise CredentialError(403, "credential.status_not_usable", "Credential status does not permit resolution")
         if row["expires_at"] and row["expires_at"] <= self._now():

@@ -63,7 +63,12 @@ def upgrade() -> None:
         END;
         $$ LANGUAGE plpgsql;
 
-        GRANT SELECT, INSERT, UPDATE, DELETE ON
+        REVOKE UPDATE, DELETE ON
+            agent_runner.review_finding_clusters,
+            agent_runner.review_finding_cluster_sources
+        FROM nexa_runtime;
+
+        GRANT SELECT, INSERT ON
             agent_runner.review_finding_clusters,
             agent_runner.review_finding_cluster_sources
         TO nexa_runtime;
@@ -72,17 +77,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """
-        REVOKE SELECT, INSERT, UPDATE, DELETE ON
-            agent_runner.review_finding_clusters,
-            agent_runner.review_finding_cluster_sources
-        FROM nexa_runtime;
-
-        DROP INDEX IF EXISTS agent_runner.uq_review_synthesis_runs_active_job;
-        DROP TABLE IF EXISTS agent_runner.review_finding_cluster_sources;
-        DROP TABLE IF EXISTS agent_runner.review_finding_clusters;
-        ALTER TABLE agent_runner.findings DROP COLUMN IF EXISTS version;
-        ALTER TABLE agent_runner.review_synthesis_runs DROP COLUMN IF EXISTS config_snapshot;
-        """
-    )
+    raise NotImplementedError("Use rolling forward recovery for review synthesis integrity")

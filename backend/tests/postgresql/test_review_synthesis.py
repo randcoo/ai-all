@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 from threading import Event
@@ -8,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, delete, text
+from sqlalchemy.engine import make_url
 
 from app.db import schema as domain
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
@@ -69,9 +71,24 @@ class TimeoutThenSuccessAdapter(FakeAdapter):
         return super().run(request)
 
 
+class InvalidThenTimeoutAdapter(FakeAdapter):
+    def run(self, request):
+        self.calls += 1
+        self.home = request.provider_home
+        if self.calls == 1:
+            return 'not-json'
+        raise TimeoutError('transient repair failure')
+
+
+def _engine(migrated_database):
+    runtime_url = make_url(os.environ['NEXA_TEST_POSTGRES_RUNTIME_URL'])
+    database_name = make_url(migrated_database).database
+    return create_engine(runtime_url.set(database=database_name))
+
+
 @pytest.fixture(autouse=True)
 def clean_synthesis_state(migrated_database):
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
 
     def clean():
         with engine.begin() as connection:
@@ -168,7 +185,7 @@ def _setup_synthesis(engine, tmp_path: Path, adapter):
 
 
 def test_revoked_credential_fails_before_run_creation(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     credentials.revoke(ids['credential'], ids['user'])
@@ -181,7 +198,7 @@ def test_revoked_credential_fails_before_run_creation(migrated_database, tmp_pat
 
 
 def test_invalid_output_is_repaired_once_without_partial_findings(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter('not-json')
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     adapter.raw_output = 'not-json'
@@ -192,6 +209,8 @@ def test_invalid_output_is_repaired_once_without_partial_findings(migrated_datab
     run = service.list_runs(job['id'])[0]
     assert run['status'] == 'failed'
     assert run['repair_count'] == 1
+    assert run['validation_result']['valid'] is False
+    assert run['validation_result']['error_code'] == 'synthesis.output_invalid'
     with engine.connect() as connection:
         assert connection.execute(text('SELECT count(*) FROM agent_runner.findings')).scalar() == 0
         assert connection.execute(text('SELECT count(*) FROM agent_runner.review_synthesis_decisions')).scalar() == 0
@@ -204,7 +223,7 @@ def test_invalid_output_is_repaired_once_without_partial_findings(migrated_datab
 
 
 def test_concurrent_synthesis_run_is_rejected(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = BlockingAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     valid_output = adapter.output
@@ -253,7 +272,7 @@ def test_finding_insert_failure_rolls_back_synthesis_output(migrated_database, t
 
 
 def test_repository_head_mismatch_fails_before_provider_call(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     (repository / 'a.py').write_text('print(2)\n')
@@ -267,7 +286,7 @@ def test_repository_head_mismatch_fails_before_provider_call(migrated_database, 
 
 
 def test_transient_provider_failures_use_three_attempt_budget(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = TimeoutThenSuccessAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     result = service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
@@ -278,7 +297,7 @@ def test_transient_provider_failures_use_three_attempt_budget(migrated_database,
 
 
 def test_final_finding_etag_edit_and_stale_write(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
@@ -302,7 +321,7 @@ def test_final_finding_etag_edit_and_stale_write(migrated_database, tmp_path: Pa
 
 
 def test_final_finding_decisions_require_translations_and_do_not_publish(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
@@ -317,11 +336,16 @@ def test_final_finding_decisions_require_translations_and_do_not_publish(migrate
     with pytest.raises(FinalFindingError) as caught:
         findings.decide(final_id, ids['user'], 'approved', None, edited['etag'])
     assert caught.value.code == 'final_finding.translations_missing'
+    with engine.connect() as connection:
+        audit = connection.execute(text("SELECT metadata::text FROM platform.audit_events WHERE action = 'final_finding.request_changes' AND target_id = :finding_id"), {'finding_id': final_id}).scalar_one()
+    assert job['id'] in audit
+    assert 'Tighten wording' in audit
+    assert 'sk-synthesis-secret' not in audit
     engine.dispose()
 
 
 def test_manual_final_finding_retains_explicit_sources(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     adapter.raw_output = 'not-json'
@@ -343,7 +367,7 @@ def test_manual_final_finding_retains_explicit_sources(migrated_database, tmp_pa
 
 
 def test_published_final_finding_is_terminal(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
@@ -358,7 +382,7 @@ def test_published_final_finding_is_terminal(migrated_database, tmp_path: Path) 
 
 
 def test_dirty_repository_fails_before_provider_call(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     (repository / 'a.py').write_text('print(2)\n')
@@ -371,7 +395,7 @@ def test_dirty_repository_fails_before_provider_call(migrated_database, tmp_path
 
 
 def test_required_task_failure_can_enable_manual_fallback(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     queue = ReviewQueueService(engine)
     ids = _setup(engine, queue)
     job = _create_job(queue, ids)
@@ -386,12 +410,63 @@ def test_required_task_failure_can_enable_manual_fallback(migrated_database, tmp
     engine.dispose()
 
 
+def test_repair_shares_the_three_attempt_provider_budget(migrated_database, tmp_path: Path) -> None:
+    engine = _engine(migrated_database)
+    adapter = InvalidThenTimeoutAdapter({})
+    service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
+    with pytest.raises(SynthesisError) as caught:
+        service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
+    assert caught.value.code == 'synthesis.provider_timeout'
+    assert adapter.calls == 3
+    run = service.list_runs(job['id'])[0]
+    assert run['provider_retry_count'] == 1
+    assert run['repair_count'] == 1
+    engine.dispose()
+
+
+def test_post_commit_read_failure_does_not_mark_success_as_failed(migrated_database, tmp_path: Path) -> None:
+    engine = _engine(migrated_database)
+    adapter = FakeAdapter({})
+    service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
+
+    def unavailable(_run_id):
+        raise SynthesisError(503, 'synthesis.storage_unavailable', 'Read unavailable')
+
+    service.get_run = unavailable
+    with pytest.raises(SynthesisError):
+        service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
+    assert queue.get_job(job['id'])['status'] == 'completed'
+    assert queue.get_job(job['id'])['synthesis_status'] == 'succeeded'
+    assert service.list_runs(job['id'])[0]['status'] == 'succeeded'
+    engine.dispose()
+
+
+def test_optional_running_task_blocks_synthesis(migrated_database, tmp_path: Path) -> None:
+    engine = _engine(migrated_database)
+    queue = ReviewQueueService(engine)
+    ids = _setup(engine, queue, optional_second=True)
+    job = _create_job(queue, ids)
+    worker = queue.register_worker('optional-running-pod', ids['worker_profile'], 'image-1')
+    task = queue.claim(worker['id'])
+    queue.complete_with_findings(task['id'], worker['id'], [], {'summary': 'done'}, 'raw', 'done')
+    assert queue.get_job(job['id'])['status'] == 'aggregating'
+    service = ReviewSynthesisService(queue, None, {}, tmp_path / 'work')
+    with pytest.raises(SynthesisError) as caught:
+        service.synthesize(job['id'], ids['model'], ids['prompt_version'], tmp_path / 'missing')
+    assert caught.value.code == 'synthesis.task_incomplete'
+    assert service.list_runs(job['id']) == []
+    engine.dispose()
+
+
 def test_synthesis_persists_final_findings_and_lineage(migrated_database, tmp_path: Path) -> None:
-    engine = create_engine(migrated_database)
+    engine = _engine(migrated_database)
     adapter = FakeAdapter({})
     service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
     result = service.synthesize(job['id'], ids['model'], ids['prompt_version'], repository)
     assert result['status'] == 'succeeded'
+    assert 'input_snapshot' not in result
+    assert 'output' not in result
+    assert 'raw_output' not in result
     assert adapter.calls == 1
     assert adapter.home is not None and not adapter.home.exists()
     assert 'Fixture PR' in adapter.prompt and 'Fixture body' in adapter.prompt
@@ -401,8 +476,15 @@ def test_synthesis_persists_final_findings_and_lineage(migrated_database, tmp_pa
         decision = connection.execute(text('SELECT task_finding_id, target_final_id FROM agent_runner.review_synthesis_decisions')).one()
         cluster_count = connection.execute(text('SELECT count(*) FROM agent_runner.review_finding_clusters')).scalar()
         source_count = connection.execute(text('SELECT count(*) FROM agent_runner.review_finding_cluster_sources')).scalar()
+        audit = connection.execute(text("SELECT metadata::text FROM platform.audit_events WHERE action = 'review_synthesis.succeeded' AND target_id = :job_id"), {'job_id': job['id']}).scalar_one()
     assert str(stored[0]) == final_id
     assert stored[1] == 'task' and stored[2] == 1
     assert str(decision[0]) == finding_id and str(decision[1]) == final_id
     assert cluster_count == 1 and source_count == 1
+    assert 'provider_code' in audit and 'model_profile_id' in audit
+    assert 'provider_credential_id' in audit and 'prompt_version_id' in audit
+    assert 'input_hash' in audit and 'output_hash' in audit
+    assert 'provider_retry_count' in audit and 'repair_count' in audit
+    assert 'validation_result' in audit
+    assert 'sk-synthesis-secret' not in audit
     engine.dispose()

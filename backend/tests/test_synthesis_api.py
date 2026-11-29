@@ -11,6 +11,11 @@ from app.modules.agent_runner.synthesis_service import SynthesisError
 
 
 PREFIX = "/api/agent-runner/v1"
+JOB_ID = "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d1f"
+MODEL_ID = "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d22"
+PROMPT_ID = "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d30"
+FINDING_ID = "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d25"
+MISSING_ID = "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d99"
 
 
 class FakeSynthesisService:
@@ -77,8 +82,8 @@ def _client(monkeypatch, synthesis=None, findings=None):
 def test_synthesis_requires_api_key(monkeypatch) -> None:
     with _client(monkeypatch) as client:
         response = client.post(
-            f"{PREFIX}/review-jobs/job-1/synthesis",
-            json={"model_profile_id": "model-1", "prompt_version_id": "prompt-1", "repository_path": "/work/repo"},
+            f"{PREFIX}/review-jobs/{JOB_ID}/synthesis",
+            json={"model_profile_id": MODEL_ID, "prompt_version_id": PROMPT_ID, "repository_path": "/work/repo"},
         )
     assert response.status_code == 401
 
@@ -87,36 +92,72 @@ def test_synthesis_delegates_pinned_configuration(monkeypatch) -> None:
     service = FakeSynthesisService()
     with _client(monkeypatch, synthesis=service) as client:
         response = client.post(
-            f"{PREFIX}/review-jobs/job-1/synthesis",
-            json={"model_profile_id": "model-1", "prompt_version_id": "prompt-1", "repository_path": "/work/repo"},
+            f"{PREFIX}/review-jobs/{JOB_ID}/synthesis",
+            json={"model_profile_id": MODEL_ID, "prompt_version_id": PROMPT_ID, "repository_path": "/work/repo"},
             headers={"X-API-Key": "test-key"},
         )
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
-    assert service.call == ("job-1", "model-1", "prompt-1", Path("/work/repo"))
+    assert service.call == (JOB_ID, MODEL_ID, PROMPT_ID, Path("/work/repo"))
 
 
 def test_final_finding_update_requires_if_match(monkeypatch) -> None:
     with _client(monkeypatch) as client:
         response = client.patch(
-            f"{PREFIX}/final-findings/finding-1",
+            f"{PREFIX}/final-findings/{FINDING_ID}",
             json={"title": "Updated"},
             headers={"X-API-Key": "test-key"},
         )
     assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "request.invalid"
 
 
 def test_final_finding_decision_returns_etag(monkeypatch) -> None:
     service = FakeFinalFindingService()
     with _client(monkeypatch, findings=service) as client:
         response = client.post(
-            f"{PREFIX}/final-findings/finding-1/decision",
+            f"{PREFIX}/final-findings/{FINDING_ID}/decision",
             json={"decision": "approved", "reviewer_note": "Confirmed"},
             headers={"X-API-Key": "test-key", "If-Match": '"v1"'},
         )
     assert response.status_code == 200
     assert response.headers["etag"] == '"v2"'
-    assert service.call == ("finding-1", "user-1", "approved", "Confirmed", '"v1"')
+    assert service.call == (FINDING_ID, "user-1", "approved", "Confirmed", '"v1"')
+
+
+def test_manual_finding_rejects_invalid_evidence_before_service(monkeypatch) -> None:
+    with _client(monkeypatch) as client:
+        response = client.post(
+            f"{PREFIX}/review-jobs/{JOB_ID}/final-findings",
+            json={
+                "severity": "p1", "issue_type": "correctness", "title": "Manual",
+                "path": "a.py", "line": 1, "side": "right", "body": "Body",
+                "suggestion": "Fix", "source_finding_ids": [],
+                "evidence": [{
+                    "excerpt_id": MISSING_ID, "path": "/etc/passwd",
+                    "start_line": 2, "end_line": 1, "explanation": "Invalid",
+                }],
+            },
+            headers={"X-API-Key": "test-key"},
+        )
+    assert response.status_code == 422
+    assert response.json()["code"] == "request.invalid"
+
+
+def test_synthesis_openapi_and_invalid_ids_are_problem_json(monkeypatch) -> None:
+    with _client(monkeypatch) as client:
+        schema = client.get("/openapi.json").json()
+        invalid = client.post(
+            f"{PREFIX}/review-jobs/{JOB_ID}/synthesis",
+            json={"model_profile_id": "not-a-uuid", "prompt_version_id": PROMPT_ID, "repository_path": "/work/repo"},
+            headers={"X-API-Key": "test-key"},
+        )
+    assert f"{PREFIX}/review-jobs/{{job_id}}/synthesis" in schema["paths"]
+    assert f"{PREFIX}/final-findings/{{finding_id}}/decision" in schema["paths"]
+    assert invalid.status_code == 422
+    assert invalid.headers["content-type"].startswith("application/problem+json")
+    assert invalid.json()["code"] == "request.invalid"
 
 
 def test_synthesis_errors_are_problem_json(monkeypatch) -> None:
@@ -130,11 +171,11 @@ def test_synthesis_errors_are_problem_json(monkeypatch) -> None:
 
     with _client(monkeypatch, FailingService(), FailingFindingService()) as client:
         conflict = client.post(
-            f"{PREFIX}/review-jobs/job-1/synthesis",
-            json={"model_profile_id": "model-1", "prompt_version_id": "prompt-1", "repository_path": "/work/repo"},
+            f"{PREFIX}/review-jobs/{JOB_ID}/synthesis",
+            json={"model_profile_id": MODEL_ID, "prompt_version_id": PROMPT_ID, "repository_path": "/work/repo"},
             headers={"X-API-Key": "test-key"},
         )
-        missing = client.get(f"{PREFIX}/final-findings/missing", headers={"X-API-Key": "test-key"})
+        missing = client.get(f"{PREFIX}/final-findings/{MISSING_ID}", headers={"X-API-Key": "test-key"})
     assert conflict.status_code == 409
     assert conflict.headers["content-type"].startswith("application/problem+json")
     assert conflict.json()["code"] == "synthesis.already_running"

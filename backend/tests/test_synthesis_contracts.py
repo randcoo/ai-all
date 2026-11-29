@@ -133,6 +133,25 @@ def test_cluster_findings_groups_normalized_fingerprints() -> None:
     assert all(UUID(cluster["cluster_id"]) for cluster in clusters)
 
 
+def test_contract_rejects_coerced_scalar_types() -> None:
+    output = output_payload()
+    output['final_findings'][0]['confidence'] = '0.9'
+    with pytest.raises((SynthesisValidationError, ValidationError)):
+        parse_synthesis_output(json.dumps(output), input_payload())
+    output = output_payload()
+    output['final_findings'][0]['needs_human_review'] = 'false'
+    with pytest.raises((SynthesisValidationError, ValidationError)):
+        parse_synthesis_output(json.dumps(output), input_payload())
+
+
+def test_unknown_issue_taxonomy_is_rejected() -> None:
+    output = output_payload()
+    output['final_findings'][0]['issue_type'] = 'unknown_taxonomy'
+    with pytest.raises(SynthesisValidationError) as caught:
+        parse_synthesis_output(json.dumps(output), input_payload())
+    assert any('issue_type' in error and 'policy' in error for error in caught.value.errors)
+
+
 def test_valid_synthesis_output_is_accepted() -> None:
     result = parse_synthesis_output(json.dumps(output_payload()), input_payload())
     assert result.job_id == JOB_ID

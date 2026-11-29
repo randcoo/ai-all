@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db import schema as domain
 from app.modules.agent_runner.synthesis_contracts import (
+    FindingEvidence,
     LocalizedFinding,
     finding_fingerprint,
     validate_repository_path,
@@ -49,9 +50,15 @@ class FinalFindingService:
         return datetime.now(timezone.utc)
 
     def _audit(self, connection, actor: str, action: str, finding_id: str, metadata: dict[str, Any] | None = None) -> None:
+        row = connection.execute(
+            select(domain.review_jobs.c.workspace_id, domain.findings.c.job_id)
+            .select_from(domain.findings)
+            .join(domain.review_jobs, domain.review_jobs.c.id == domain.findings.c.job_id)
+            .where(domain.findings.c.id == finding_id)
+        ).mappings().one()
         connection.execute(insert(domain.audit_events).values(
             id=uuid4(),
-            workspace_id=None,
+            workspace_id=row["workspace_id"],
             actor_type="user",
             actor_user_id=actor,
             auth_method="api_key",
@@ -59,7 +66,7 @@ class FinalFindingService:
             action=action,
             target_type="finding",
             target_id=finding_id,
-            metadata={"actor": actor, **(metadata or {})},
+            metadata={"actor": actor, "job_id": str(row["job_id"]), **(metadata or {})},
         ))
 
     def _sources(self, connection, finding_id: str) -> list[dict[str, Any]]:
@@ -163,7 +170,7 @@ class FinalFindingService:
         try:
             with self.engine.begin() as connection:
                 row = self._locked(connection, finding_id, if_match)
-                if row["status"] in {"publishing", "published", "rejected"}:
+                if row["status"] in {"publishing", "published"}:
                     raise FinalFindingError(409, "final_finding.terminal", "Final Finding cannot be edited in its current state")
                 values = dict(changes)
                 if "path" in values:
@@ -182,6 +189,11 @@ class FinalFindingService:
                 values.setdefault("translations", {})
                 if values["translations"] is None:
                     values["translations"] = {}
+                try:
+                    for translation in values["translations"].values():
+                        LocalizedFinding.model_validate(translation)
+                except ValueError as exc:
+                    raise FinalFindingError(400, "final_finding.translations_invalid", "Translations are invalid") from exc
                 values.update(status="pending", version=row["version"] + 1, updated_at=now)
                 if any(key in values for key in {"path", "line", "side", "issue_type"}):
                     values["fingerprint"] = finding_fingerprint(
@@ -191,7 +203,10 @@ class FinalFindingService:
                         values.get("issue_type", row["issue_type"]),
                     )
                 connection.execute(update(domain.findings).where(domain.findings.c.id == finding_id).values(**values))
-                self._audit(connection, actor, "final_finding.updated", finding_id, {"version": row["version"] + 1})
+                self._audit(connection, actor, "final_finding.updated", finding_id, {
+                    "version": row["version"] + 1,
+                    "reviewer_note": values.get("reviewer_note"),
+                })
         except FinalFindingError:
             raise
         except SQLAlchemyError as exc:
@@ -206,7 +221,7 @@ class FinalFindingService:
         try:
             with self.engine.begin() as connection:
                 row = self._locked(connection, finding_id, if_match)
-                if row["status"] in {"publishing", "published", "rejected"}:
+                if row["status"] in {"publishing", "published"}:
                     raise FinalFindingError(409, "final_finding.terminal", "Final Finding cannot be decided in its current state")
                 if decision == "approved":
                     translations = row["translations"] or {}
@@ -218,7 +233,10 @@ class FinalFindingService:
                 connection.execute(update(domain.findings).where(domain.findings.c.id == finding_id).values(
                     status=statuses[decision], reviewer_note=reviewer_note, version=row["version"] + 1, updated_at=now,
                 ))
-                self._audit(connection, actor, f"final_finding.{decision}", finding_id, {"version": row["version"] + 1})
+                self._audit(connection, actor, f"final_finding.{decision}", finding_id, {
+                    "version": row["version"] + 1,
+                    "reviewer_note": reviewer_note,
+                })
         except FinalFindingError:
             raise
         except SQLAlchemyError as exc:
@@ -261,6 +279,14 @@ class FinalFindingService:
                 if type(payload["line"]) is not int or payload["line"] <= 0:
                     raise FinalFindingError(400, "final_finding.line_invalid", "line must be positive")
                 validate_repository_path(path)
+                evidence = [
+                    FindingEvidence.model_validate(item).model_dump(mode="json")
+                    for item in payload.get("evidence") or []
+                ]
+                translations = {
+                    language: LocalizedFinding.model_validate(value).model_dump(mode="json")
+                    for language, value in (payload.get("translations") or {}).items()
+                }
                 connection.execute(insert(domain.findings).values(
                     id=finding_id,
                     job_id=job_id,
@@ -268,7 +294,7 @@ class FinalFindingService:
                     source_type="manual",
                     confidence=payload.get("confidence"),
                     needs_human_review=True,
-                    evidence=payload.get("evidence") or [],
+                    evidence=evidence,
                     severity=payload["severity"],
                     issue_type=payload["issue_type"],
                     fingerprint=finding_fingerprint(path, payload["line"], payload["side"], payload["issue_type"]),
@@ -278,7 +304,7 @@ class FinalFindingService:
                     side=payload["side"],
                     body=payload["body"],
                     suggestion=payload["suggestion"],
-                    translations=payload.get("translations") or {},
+                    translations=translations,
                     status="pending",
                     created_at=now,
                     updated_at=now,
@@ -290,7 +316,10 @@ class FinalFindingService:
                         decision="needs_human_review",
                         metadata={"rationale": payload.get("rationale", "Manual source link")},
                     ))
-                self._audit(connection, actor, "final_finding.manual_created", str(finding_id), {"job_id": str(job_id)})
+                self._audit(connection, actor, "final_finding.manual_created", str(finding_id), {
+                    "job_id": str(job_id),
+                    "reviewer_note": payload.get("rationale"),
+                })
         except FinalFindingError:
             raise
         except (ValueError, KeyError) as exc:

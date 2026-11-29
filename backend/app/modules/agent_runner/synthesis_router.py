@@ -1,7 +1,8 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, Field
@@ -13,6 +14,7 @@ from app.modules.agent_runner.final_findings import FinalFindingService
 from app.modules.agent_runner.provider_execution import CodexAdapter, QoderAdapter
 from app.modules.agent_runner.review_queue import ReviewQueueService
 from app.modules.agent_runner.synthesis_service import ReviewSynthesisService, SynthesisError
+from app.modules.agent_runner.synthesis_contracts import FindingEvidence, LocalizedFinding
 from app.modules.provider_credentials.kek import KekUnavailableError, LocalKekProvider
 from app.modules.provider_credentials.service import CredentialService, UnavailableCredentialValidator
 
@@ -21,43 +23,43 @@ router = APIRouter(prefix="/api/agent-runner/v1", tags=["review-synthesis"])
 
 
 class SynthesisRequest(BaseModel):
-    model_profile_id: str
-    prompt_version_id: str
+    model_profile_id: UUID
+    prompt_version_id: UUID
     repository_path: str = Field(min_length=1, max_length=4096)
 
 
 class FinalFindingUpdate(BaseModel):
-    severity: str | None = None
+    severity: Literal["p0", "p1", "p2", "p3"] | None = None
     issue_type: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$", max_length=80)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     path: str | None = Field(default=None, min_length=1, max_length=1024)
     line: int | None = Field(default=None, gt=0)
-    side: str | None = None
+    side: Literal["left", "right"] | None = None
     body: str | None = Field(default=None, min_length=1, max_length=10_000)
     suggestion: str | None = Field(default=None, min_length=1, max_length=10_000)
-    translations: dict[str, dict[str, str]] | None = None
+    translations: dict[str, LocalizedFinding] | None = None
     reviewer_note: str | None = Field(default=None, max_length=4000)
 
 
 class FinalFindingDecision(BaseModel):
-    decision: str
+    decision: Literal["approved", "rejected", "request_changes"]
     reviewer_note: str | None = Field(default=None, max_length=4000)
 
 
 class ManualFindingCreate(BaseModel):
-    severity: str
+    severity: Literal["p0", "p1", "p2", "p3"]
     issue_type: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=80)
     title: str = Field(min_length=1, max_length=200)
     path: str = Field(min_length=1, max_length=1024)
     line: int = Field(gt=0)
-    side: str
+    side: Literal["left", "right"]
     body: str = Field(min_length=1, max_length=10_000)
     suggestion: str = Field(min_length=1, max_length=10_000)
     confidence: float | None = Field(default=None, ge=0, le=1)
-    evidence: list[dict[str, Any]] = Field(default_factory=list)
-    translations: dict[str, dict[str, str]] = Field(default_factory=dict)
-    source_finding_ids: list[str] = Field(default_factory=list)
-    rationale: str = "Manual source link"
+    evidence: list[FindingEvidence] = Field(default_factory=list)
+    translations: dict[str, LocalizedFinding] = Field(default_factory=dict)
+    source_finding_ids: list[UUID] = Field(default_factory=list)
+    rationale: str = Field(default="Manual source link", min_length=1, max_length=4000)
 
 
 def _engine() -> Any:
@@ -118,96 +120,96 @@ def _with_etag(response: Response, payload: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/review-jobs/{job_id}/synthesis")
 def synthesize(
-    job_id: str,
+    job_id: UUID,
     payload: SynthesisRequest,
     _: None = Depends(require_api_key),
     service: ReviewSynthesisService = Depends(get_synthesis_service),
 ):
     return service.synthesize(
-        job_id,
-        payload.model_profile_id,
-        payload.prompt_version_id,
+        str(job_id),
+        str(payload.model_profile_id),
+        str(payload.prompt_version_id),
         Path(payload.repository_path),
     )
 
 
 @router.get("/review-jobs/{job_id}/synthesis-runs")
 def list_runs(
-    job_id: str,
+    job_id: UUID,
     _: None = Depends(require_api_key),
     service: ReviewSynthesisService = Depends(get_synthesis_service),
 ):
-    return service.list_runs(job_id)
+    return service.list_runs(str(job_id))
 
 
 @router.get("/synthesis-runs/{run_id}")
 def get_run(
-    run_id: str,
+    run_id: UUID,
     _: None = Depends(require_api_key),
     service: ReviewSynthesisService = Depends(get_synthesis_service),
 ):
-    return service.get_run(run_id)
+    return service.get_run(str(run_id))
 
 
 @router.post("/review-jobs/{job_id}/manual-synthesis")
 def manual_synthesis(
-    job_id: str,
+    job_id: UUID,
     _: None = Depends(require_api_key),
     service: ReviewSynthesisService = Depends(get_synthesis_service),
 ):
-    return service.enable_manual_fallback(job_id, _actor())
+    return service.enable_manual_fallback(str(job_id), _actor())
 
 
 @router.get("/review-jobs/{job_id}/final-findings")
 def list_final_findings(
-    job_id: str,
+    job_id: UUID,
     _: None = Depends(require_api_key),
     service: FinalFindingService = Depends(get_final_finding_service),
 ):
-    return service.list(job_id)
+    return service.list(str(job_id))
 
 
 @router.post("/review-jobs/{job_id}/final-findings")
 def create_manual_final_finding(
-    job_id: str,
+    job_id: UUID,
     payload: ManualFindingCreate,
     _: None = Depends(require_api_key),
     service: FinalFindingService = Depends(get_final_finding_service),
 ):
-    return service.create_manual(job_id, _actor(), payload.model_dump(exclude_unset=True))
+    return service.create_manual(str(job_id), _actor(), payload.model_dump(mode="json", exclude_unset=True))
 
 
 @router.get("/final-findings/{finding_id}")
 def get_final_finding(
-    finding_id: str,
+    finding_id: UUID,
     response: Response,
     _: None = Depends(require_api_key),
     service: FinalFindingService = Depends(get_final_finding_service),
 ):
-    return _with_etag(response, service.get(finding_id))
+    return _with_etag(response, service.get(str(finding_id)))
 
 
 @router.patch("/final-findings/{finding_id}")
 def update_final_finding(
-    finding_id: str,
+    finding_id: UUID,
     payload: FinalFindingUpdate,
     response: Response,
     if_match: str = Header(..., alias="If-Match"),
     _: None = Depends(require_api_key),
     service: FinalFindingService = Depends(get_final_finding_service),
 ):
-    changes = payload.model_dump(exclude_unset=True)
+    changes = payload.model_dump(mode="json", exclude_unset=True)
     if changes.get("translations") is None:
         changes["translations"] = {}
     return _with_etag(
         response,
-        service.update(finding_id, _actor(), changes, if_match),
+        service.update(str(finding_id), _actor(), changes, if_match),
     )
 
 
 @router.post("/final-findings/{finding_id}/decision")
 def decide_final_finding(
-    finding_id: str,
+    finding_id: UUID,
     payload: FinalFindingDecision,
     response: Response,
     if_match: str = Header(..., alias="If-Match"),
@@ -217,7 +219,7 @@ def decide_final_finding(
     return _with_etag(
         response,
         service.decide(
-            finding_id,
+            str(finding_id),
             _actor(),
             payload.decision,
             payload.reviewer_note,

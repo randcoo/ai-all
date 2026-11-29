@@ -17,7 +17,7 @@ The system SHALL list and read Final Findings with Job, Synthesis Run, severity,
 
 ### Requirement: Human editing with optimistic concurrency
 
-The system SHALL allow an authorized human to edit a pending Final Finding only when `If-Match` matches its current ETag. Editing SHALL increment its version, reset status to `pending`, and clear stale generated translations until they are regenerated or supplied.
+The system SHALL allow an authorized human to edit a non-terminal Final Finding only when `If-Match` matches its current ETag. Editing SHALL increment its version, reset status to `pending`, and clear stale generated translations until they are regenerated or supplied.
 
 #### Scenario: Stale edit
 
@@ -26,7 +26,7 @@ The system SHALL allow an authorized human to edit a pending Final Finding only 
 
 ### Requirement: Human review decisions
 
-The system SHALL allow `approved`, `rejected`, or `request_changes` decisions on pending Final Findings with an optional reviewer note. Decisions SHALL be audited and SHALL NOT publish to GitHub.
+The system SHALL allow `approved`, `rejected`, or `request_changes` decisions on non-terminal Final Findings with an optional reviewer note. Decisions SHALL be audited and SHALL NOT publish to GitHub.
 
 #### Scenario: Request changes
 

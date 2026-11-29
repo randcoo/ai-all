@@ -57,6 +57,12 @@ def test_create_rotate_resolve_exact_version_and_metadata(migrated_database) -> 
         "provider_code": "qoder", "credential_kek_version": "1",
     })
     assert resolved_old.secret == "sk-first-secret"
+    with pytest.raises(CredentialError) as rotated:
+        service.resolve({
+            "credential_id": first["id"], "credential_version": 1, "credential_owner_user_id": user_id,
+            "provider_code": "qoder", "credential_kek_version": "1",
+        }, require_active=True)
+    assert rotated.value.code == "credential.status_not_usable"
     resolved_new = service.resolve({
         "credential_id": second["id"], "credential_version": 2, "credential_owner_user_id": user_id,
         "provider_code": "qoder", "credential_kek_version": "1",

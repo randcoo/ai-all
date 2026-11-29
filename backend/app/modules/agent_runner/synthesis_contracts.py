@@ -26,7 +26,7 @@ class SynthesisValidationError(ValueError):
 
 
 class ContractModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class LocalizedFinding(ContractModel):
@@ -271,6 +271,8 @@ def validate_synthesis_output(
     for finding in source.task_findings:
         if finding.task_id not in tasks:
             errors.append(f"Task Finding {finding.id} references an unknown Task")
+        if finding.issue_type not in source.policy.enabled_issue_types:
+            errors.append(f"Task Finding {finding.id} issue_type is outside policy taxonomy")
         expected = finding_fingerprint(
             finding.path, finding.line, finding.side, finding.issue_type
         )
@@ -336,6 +338,8 @@ def validate_synthesis_output(
             errors.append(f"Task Finding {finding_id} must have exactly one decision")
 
     for final in output.final_findings:
+        if final.issue_type not in source.policy.enabled_issue_types:
+            errors.append(f"Final Finding {final.id} issue_type is outside policy taxonomy")
         final_decisions = targets.get(final.id, [])
         if final.source_type == "task":
             if not final_decisions:

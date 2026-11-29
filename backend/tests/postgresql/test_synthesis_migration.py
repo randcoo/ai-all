@@ -2,28 +2,23 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+import pytest
 from sqlalchemy import create_engine, inspect, text
 
 
-def test_synthesis_integrity_migration_can_roll_forward_after_downgrade(migrated_database) -> None:
+def test_synthesis_integrity_downgrade_is_non_destructive(migrated_database) -> None:
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", migrated_database)
-    command.downgrade(config, "0003_version_immutability")
+    with pytest.raises(NotImplementedError, match="rolling forward"):
+        command.downgrade(config, "base")
     engine = create_engine(migrated_database)
     try:
-        assert "version" not in {column["name"] for column in inspect(engine).get_columns("findings", schema="agent_runner")}
-        assert "review_finding_clusters" not in inspect(engine).get_table_names(schema="agent_runner")
-    finally:
-        engine.dispose()
-    command.upgrade(config, "head")
-    engine = create_engine(migrated_database)
-    try:
+        assert "version" in {column["name"] for column in inspect(engine).get_columns("findings", schema="agent_runner")}
+        assert "review_finding_clusters" in inspect(engine).get_table_names(schema="agent_runner")
         with engine.connect() as connection:
             assert connection.execute(text("SELECT version_num FROM public.alembic_version")).scalar() == "0004_review_synthesis_integrity"
-            assert connection.execute(text("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'agent_runner' AND table_name = 'review_finding_clusters'")).scalar() == 1
     finally:
         engine.dispose()
-
 
 
 def test_synthesis_integrity_migration(migrated_database) -> None:
@@ -79,5 +74,5 @@ def test_synthesis_integrity_migration(migrated_database) -> None:
     assert "status = 'running'" in active_index
     assert config_snapshot == "NO"
     assert runtime_cluster_insert is True
-    assert runtime_cluster_source_delete is True
+    assert runtime_cluster_source_delete is False
     engine.dispose()

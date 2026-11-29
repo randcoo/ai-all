@@ -43,9 +43,10 @@
 - Added authenticated Synthesis/Run/manual/Final Finding routes, `If-Match`, ETag headers, trusted Bootstrap actor, and RFC 9457 handlers.
 - HTTP contract tests: `5 passed`.
 - Updated backend README/API/data-model/security/testing documentation.
-- Full backend regression: `250 passed, 1 warning` (existing Starlette TestClient deprecation).
+- Full backend regression: `257 passed, 1 warning` (existing Starlette TestClient deprecation).
 - `compileall` and `git diff --check` passed.
 - Local `ai_factory` upgraded to `0004_review_synthesis_integrity`; verifier reported valid with 47 tables, 23 ENUMs, 110 declared indexes, 8 Issue seeds, both Provider seeds, correct Runtime/Retention privileges, and no errors.
 - OpenSpec strict validation passed; 14 Markdown files and 2 JSON Schemas passed link/fence/secret/JSON checks.
 - Acceptance smoke: backend `/healthz` returned `{"status":"ok"}`, frontend returned HTTP 200, and live OpenAPI contains all Synthesis/Final Finding routes.
-- Independent Standards and Spec review agents launched before final archive.
+- Independent Standards and Spec review agents completed. Findings addressed: shared three-attempt budget across repair, active-only Credential re-resolution, strict scalar/taxonomy validation, complete redacted Audit metadata, metadata-only Run reads, immutable cluster privileges, non-destructive downgrade, typed UUID/enum/evidence requests, RFC 9457 validation errors, Runtime-role service tests, optional-Task eligibility, and post-commit state safety. Dirty-worktree/Git-blob evidence and Synthesis config immutability findings were already fixed during review.
+- Final review-fix regression: `257 passed, 1 warning`.

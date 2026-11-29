@@ -235,7 +235,7 @@ stateDiagram-v2
 PostgreSQL baseline 由 `backend/alembic/versions/0001_baseline.py` 定义，使用 `backend/app/db/schema.py` 的 SQLAlchemy Core metadata：
 
 - `platform`、`integrations`、`agent_runner` 三套 schema；
-- 45 张表、原生 ENUM、JSONB、UUID、`timestamptz`；
+- 47 张表、原生 ENUM、JSONB、UUID、`timestamptz`；
 - 外键、CHECK、partial unique、queue/lease、lineage 和 GIN 索引；
 - Prompt/Skill 发布不可变、Review Job/Task/Synthesis 快照不可变触发器；
 - Provider 与 Issue Catalog 种子；
@@ -245,7 +245,7 @@ PostgreSQL baseline 由 `backend/alembic/versions/0001_baseline.py` 定义，使
 
 修正迁移 `0002_prompt_lifecycle` 允许 Prompt Template 从 published 过渡到 archived 时同步 manifest status，同时继续禁止内容、version、checksum 或 template 关系变更。
 
-修正迁移 `0003_version_immutability` 将共享触发器泛化到 Prompt Template 与 Skill Bundle 两种版本表，避免引用某一专有父字段。迁移 `0004_review_synthesis_integrity` 增加 Final Finding 版本、Synthesis 配置快照、Run 级冲突聚簇/来源表和单 Job 单活跃 Run 唯一索引。
+修正迁移 `0003_version_immutability` 将共享触发器泛化到 Prompt Template 与 Skill Bundle 两种版本表，避免引用某一专有父字段。迁移 `0004_review_synthesis_integrity` 增加 Final Finding 版本、Synthesis 配置快照、Run 级冲突聚簇/来源表和单 Job 单活跃 Run 唯一索引；冲突聚簇对 Runtime 仅开放 SELECT/INSERT，降级采用 roll-forward 而非删除数据。
 
 ## 9. 运维注意
 
