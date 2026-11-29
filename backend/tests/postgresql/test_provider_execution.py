@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import shutil
 from threading import Event
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from app.modules.agent_runner.provider_execution import ProviderExecutionError, 
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
 from app.modules.provider_credentials.kek import LocalKekProvider
 from app.modules.provider_credentials.service import CredentialService
-from test_review_queue import _create_job, _setup
+from test_review_queue import _create_job, _published_skill, _setup, _skill_plan
 
 
 class AcceptingValidator:
@@ -72,15 +73,24 @@ class BlockingAdapter(FakeAdapter):
         return self.raw_output
 
 
-def _execution_setup(engine, tmp_path: Path, adapter):
-    queue = ReviewQueueService(engine)
+def _execution_setup(engine, tmp_path: Path, adapter, skill_root: Path | None = None):
+    queue = ReviewQueueService(engine, skill_root=skill_root)
     ids = _setup(engine, queue)
     with engine.begin() as connection:
         connection.execute(delete(domain.provider_credentials).where(domain.provider_credentials.c.id == ids['credential']))
     credentials = CredentialService(engine, LocalKekProvider(key=bytes(range(32)), ref='local', version='1'), AcceptingValidator())
     credential = credentials.create(ids['user'], 'qoder', 'sk-execution-secret')
     ids['credential'] = credential['id']
-    job = _create_job(queue, ids)
+    if skill_root is None:
+        job = _create_job(queue, ids)
+    else:
+        published, source = _published_skill(engine, skill_root, ids['workspace'])
+        plan = _skill_plan(queue, ids, published['id'])
+        job = queue.create_job(
+            ids['workspace'], ids['repository'], 7, 'main', 'a' * 40, plan['id'], ids['user'],
+            diff='diff --git a/a.py b/a.py\n+print(1)',
+        )
+        shutil.rmtree(source)
     worker = queue.register_worker('execution-pod', ids['worker_profile'], 'image-1')
     task = queue.claim(worker['id'])
     work_root = tmp_path / 'work'
@@ -113,6 +123,69 @@ def test_execution_persists_findings_and_cleans_home(migrated_database, tmp_path
     assert duplicate.value.code == 'execution.task_not_running'
     with engine.connect() as connection:
         assert connection.execute(text('SELECT count(*) FROM agent_runner.review_task_findings')).scalar() == 1
+    engine.dispose()
+
+
+def test_execution_materializes_snapshotted_skill_and_cleans_home(migrated_database, tmp_path: Path) -> None:
+    class InspectingAdapter(FakeAdapter):
+        def run(self, request):
+            self.calls += 1
+            self.home = request.provider_home
+            self.env = request.env
+            path = request.provider_home / 'skills' / 'correctness-review' / 'SKILL.md'
+            self.skill_content = path.read_text() if path.is_file() else None
+            self.prompt = request.prompt
+            return self.raw_output
+
+    engine = create_engine(migrated_database)
+    adapter = InspectingAdapter(json_review())
+    queue, credentials, job, worker, task, repository, executor = _execution_setup(
+        engine, tmp_path, adapter, skill_root=tmp_path / 'bundles',
+    )
+    result = executor.execute(task['id'], worker['id'], repository)
+    assert result['status'] == 'completed'
+    assert adapter.skill_content is not None
+    assert 'name: correctness-review' in adapter.skill_content
+    assert '# Review\nRead only.\n' in adapter.skill_content
+    assert 'correctness-review' in adapter.prompt
+    assert adapter.home is not None and not adapter.home.exists()
+    with engine.connect() as connection:
+        audit = connection.execute(text(
+            "SELECT metadata::text FROM platform.audit_events WHERE action = 'provider_execution.succeeded' AND target_id = :id"
+        ), {'id': task['id']}).scalar_one()
+    assert 'read-only-review' in audit and 'correctness-review' not in audit
+    assert 'Read only.' not in audit
+    engine.dispose()
+
+
+@pytest.mark.parametrize("mutation,code", [
+    ("incomplete", "execution.skill_snapshot_incomplete"),
+    ("tampered", "execution.skill_snapshot_invalid"),
+])
+def test_invalid_skill_snapshot_fails_before_provider_call(migrated_database, tmp_path: Path, mutation, code) -> None:
+    engine = create_engine(migrated_database)
+    adapter = FakeAdapter(json_review())
+    queue, credentials, job, worker, task, repository, executor = _execution_setup(
+        engine, tmp_path, adapter, skill_root=tmp_path / 'bundles',
+    )
+    original = queue.get_task
+
+    def altered(task_id):
+        current = original(task_id)
+        if task_id == task['id']:
+            if mutation == 'incomplete':
+                current['skill_snapshot'].pop('skill_entries')
+            else:
+                current['skill_snapshot']['skill_entries'][0]['content'] = 'tampered\n'
+        return current
+
+    queue.get_task = altered
+    with pytest.raises(ProviderExecutionError) as caught:
+        executor.execute(task['id'], worker['id'], repository)
+    assert caught.value.code == code
+    assert adapter.calls == 0
+    assert queue.get_task(task['id'])['status'] == 'failed'
+    assert list((executor.work_root / 'provider-homes').iterdir()) == []
     engine.dispose()
 
 

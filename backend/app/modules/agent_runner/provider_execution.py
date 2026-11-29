@@ -25,6 +25,7 @@ from app.modules.agent_runner.prompt_templates import PromptTemplateError, rende
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.provider_credentials.isolation import temporary_provider_home
 from app.modules.agent_runner.review_queue import ReviewQueueError
+from app.modules.agent_runner.skill_execution import materialize_skill_snapshot
 from app.modules.agent_runner.reviews import parse_structured_review
 
 
@@ -338,7 +339,7 @@ class ProviderExecutionService:
         task["attempt_id"] = str(attempt[0])
         return task
 
-    def _prompt(self, task: dict[str, Any], job: dict[str, Any]) -> str:
+    def _prompt(self, task: dict[str, Any], job: dict[str, Any], automatic_skills: list[str] | None = None) -> str:
         snapshot = task["prompt_snapshot"]
         if snapshot:
             try:
@@ -361,6 +362,12 @@ class ProviderExecutionService:
             prompt += (
                 "\n\nAdditional review instructions from the API caller:\n"
                 f"{custom_prompt}"
+            )
+        if automatic_skills:
+            prompt += (
+                "\n\nPublished Nexa Skills installed for this Task: "
+                + ", ".join(automatic_skills)
+                + ". Apply them automatically while keeping the read-only tool policy."
             )
         schema = self.schema_path.read_text(encoding="utf-8")
         return f"{prompt}\n\nReturn JSON only, matching this output schema:\n{schema}"
@@ -423,6 +430,21 @@ class ProviderExecutionService:
         duration_ms: int,
         code: str | None = None,
     ) -> None:
+        skill = task.get("skill_snapshot")
+        metadata = {
+            "provider_code": task["provider_code"],
+            "model_id": task["model_id"],
+            "attempt_id": task["attempt_id"],
+            "duration_ms": duration_ms,
+            "error_code": code,
+        }
+        if isinstance(skill, dict):
+            metadata.update(
+                skill_key=skill.get("key"),
+                skill_version=skill.get("version"),
+                skill_checksum=skill.get("checksum"),
+                skill_entry_count=len(skill.get("skill_entries") or []),
+            )
         with engine.begin() as connection:
             connection.execute(
                 insert(domain.audit_events).values(
@@ -438,13 +460,7 @@ class ProviderExecutionService:
                     ),
                     target_type="review_task",
                     target_id=task["id"],
-                    metadata={
-                        "provider_code": task["provider_code"],
-                        "model_id": task["model_id"],
-                        "attempt_id": task["attempt_id"],
-                        "duration_ms": duration_ms,
-                        "error_code": code,
-                    },
+                    metadata=metadata,
                 )
             )
 
@@ -508,7 +524,6 @@ class ProviderExecutionService:
                     f"Provider '{provider_code}' is not configured",
                 )
             parameters = (task.get("config_snapshot") or {}).get("parameters") or {}
-            prompt = self._prompt(task, job)
             stop_heartbeat = threading.Event()
             heartbeat_errors: list[Exception] = []
             thread: threading.Thread | None = None
@@ -527,6 +542,10 @@ class ProviderExecutionService:
                         "NEXA_REVIEW_ROOT": str(repository),
                     }
                     env.update(home_env)
+                    automatic_skills = []
+                    if task.get("skill_snapshot") is not None:
+                        automatic_skills = materialize_skill_snapshot(task["skill_snapshot"], home, provider_code)
+                    prompt = self._prompt(task, job, automatic_skills)
                     request = ProviderRequest(
                         provider_code=provider_code,
                         prompt=prompt,

@@ -470,11 +470,12 @@ Git 创建请求示例：
 - Git 使用固定 argv、无 shell、60 秒进程组超时、禁用 hooks/credential helper/SSH agent/交互式 SSH，并在 detached checkout 后精确验证 Head；
 - Git tree 通过同一 path/symlink/entry/checksum 校验后才原子激活；`.git` 不参与 source checksum 且不能作为 skill entry；
 - 每个 version 持久化自己的 source type/path 与 commit/tree reference，旧 published version 的 publish/snapshot 不受后续 draft 源变化影响；
-- 每个声明的 `SKILL.md` entry 必须存在；
+- 每个声明的 `SKILL.md` entry 必须存在；Job 创建时会重新验证完整 source-tree checksum，并捕获声明 entry 的 UTF-8 内容与逐项 SHA-256；
+- 每个 entry 最大 64 KiB、总计最大 1 MiB，拒绝 NUL、非 UTF-8、重复 Skill 名和超过 64 字符的 Provider Skill 名；
 - 工具仅允许 `Read`、`Grep`、`Glob`；
 - MCP 仅允许 `trust=workspace` 的 server ID；
 - Provider adaptation 只接受封闭枚举，不接受 raw flag、command、URL 或 hook；
-- snapshot 只接受 published version，包含 manifest checksum、source checksum、source URI 和所选 Provider adaptation。
+- Bundle snapshot API 只接受 published version，包含 manifest checksum、source checksum、source URI 和所选 Provider adaptation；Job Task snapshot 保留版本级 source reference 与有界 checksummed `skill_entries`，不保留 API 本地 source path，Provider Execution 不读取可变 live source。
 
 修正迁移 `0003_version_immutability` 让共享不可变触发器同时支持 Prompt 与 Skill Bundle 版本表；`0004_review_synthesis_integrity` 增加 Final Finding 版本、Synthesis 配置快照、冲突聚簇来源表和单活跃 Run 约束。
 
@@ -555,7 +556,10 @@ Content-Type: application/json
 {"repository_path":"/tmp/nexa/review-abc/repo"}
 ```
 
-仓库路径必须真实存在并解析在 `WORK_ROOT` 内；逃逸符号链接会在 Provider 调用前拒绝。执行模块按 Task 快照解析精确 Credential 版本、渲染 Prompt、创建 `0700` Temporary Provider Home、维持 Lease heartbeat、校验结构化输出，并在同一事务内保存 raw Findings 与 Task 完成状态。
+仓库路径必须真实存在并解析在 `WORK_ROOT` 内；逃逸符号链接会在 Provider 调用前拒绝。执行模块按 Task 快照解析精确 Credential 版本、渲染 Prompt、创建 `0700` Temporary Provider Home、物化已校验的原生 Skill、维持 Lease heartbeat、校验结构化输出，并在同一事务内保存 raw Findings 与 Task 完成状态。
+
+- Skill 写入 Temporary Home 的 `skills/{name}/SKILL.md`，Qoder/Codex 自动 Skill 使用同一布局；Nexa 生成最小 frontmatter，Qoder explicit Skill 设置 `disable-model-invocation`。当前 Codex prompt discovery 仍会列出 explicit entry，因此 Codex explicit Skill 暂不物化到自动发现目录，等待独立显式调用通道。不复制脚本、辅助文件、MCP、hook 或命令。
+- 旧 Task 缺少 `skill_entries` 返回 `execution.skill_snapshot_incomplete`；manifest/adaptation/path/内容 checksum 被篡改返回 `execution.skill_snapshot_invalid`，Provider 不启动。
 
 - Qoder 使用固定 Read/Grep/Glob 参数与受信任路径 hook；Codex 必须配置 `CODEX_PERMISSION_PROFILE_PATH`，否则失败关闭。
 - 成功返回更新后的 Task；重复执行、Worker 不匹配或 Lease 丢失返回 `409`。

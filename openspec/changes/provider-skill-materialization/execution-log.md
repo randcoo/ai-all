@@ -1,0 +1,20 @@
+# Execution Log
+
+## 2026-11-30 — Skill materialization design
+
+- Confirmed there are no active OpenSpec changes after Kubernetes workload delivery.
+- Reviewed Provider Execution, Skill Bundle, Git-source Skill Bundle, and Review Task Queue canonical specs.
+- Confirmed Task snapshots currently omit Skill entry contents and Provider Home installs no Skills.
+- Verified Qoder user Skill layout and Codex `$CODEX_HOME/skills` layout from authoritative documentation.
+- Selected bounded declared-entry snapshot capture to avoid shared PVC/API-local source dependencies on fixed Reviewer Pods.
+
+## 2026-11-30 — Skill materialization implementation
+
+- Added `skill_execution.py`: exact published source-tree re-verification, bounded UTF-8 declared-entry capture with per-entry SHA-256, fail-closed snapshot validation, and native `skills/{name}/SKILL.md` materialization with deterministic frontmatter.
+- Review Job creation now atomically captures Skill contents; source drift aborts Job creation, and later source mutation/removal does not affect existing Tasks.
+- Bundle snapshot API now returns the same materializable `skill_entries` plus source URI for operator inspection; Review Task snapshots omit the API-local path.
+- Provider Execution installs automatic/explicit Skills in the Temporary Home before adapter invocation, lists automatic names in the Prompt, and records only Skill key/version/checksum/entry count in Audit.
+- Old/incomplete/tampered snapshots fail before Provider startup with stable error codes; Temporary Home cleanup remains enforced.
+- Unit coverage includes native layout, invocation mode, checksum tampering, traversal, duplicates, UTF-8/NUL, 64 KiB per-entry and 1 MiB total limits. PostgreSQL coverage includes immutable capture, atomic drift rejection, real execution installation, source removal, cleanup, and redacted Audit.
+- Real Qoder CLI discovery was verified with `qodercli --config-dir <temporary-home> skills list`: it discovered `correctness-review [on]` at the materialized native path. Real Codex discovery was verified with `CODEX_HOME=<temporary-home> codex debug prompt-input`: the model-visible input contained automatic `correctness-review`. A second check showed Codex still lists explicit entries despite frontmatter, so explicit Codex Skills are now withheld from auto-discovery. These are discovery checks only, not real model Reviews.
+- Full regression: backend `267 passed, 105 skipped`; real PostgreSQL `105 passed`; OpenSpec strict valid.

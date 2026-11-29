@@ -568,16 +568,8 @@ class SkillBundleService:
             raise SkillBundleError(503, "skill_bundle.storage_unavailable", "Skill Bundle storage is unavailable") from exc
         if row is None or row["status"] != "published":
             raise SkillBundleError(404, "skill_bundle.published_version_not_found", "Published Skill Bundle version not found")
-        adaptation = row["manifest"]["provider_adaptations"].get(provider_code)
-        if adaptation is None or provider_code not in row["manifest"]["compatibility"]["providers"]:
-            raise SkillBundleError(400, "skill_bundle.provider_unsupported", "Provider is not supported by this Skill Bundle")
-        return {
-            "skill_version_id": str(row["id"]),
-            "key": row["manifest"]["key"],
-            "version": row["version"],
-            "checksum": row["checksum"],
-            "source_ref": row["source_ref"],
-            "source_uri": row["source_uri"],
-            "manifest": row["manifest"],
-            "selected_provider_adaptation": adaptation,
-        }
+        from app.modules.agent_runner.skill_execution import capture_skill_snapshot
+
+        snapshot = capture_skill_snapshot(dict(row), provider_code, self.source_root)
+        snapshot["source_uri"] = row["source_uri"]
+        return snapshot

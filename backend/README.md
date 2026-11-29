@@ -202,7 +202,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 ### 10. Skill Bundles
 
-`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles` 管理本地受验证的 JSON Manifest。源必须位于 `NEXA_SKILL_BUNDLE_ROOT` 内，禁止符号链接、路径逃逸和缺失 entry；工具仅允许 Read/Grep/Glob，MCP 仅允许 Workspace 引用，Provider adaptation 使用封闭枚举。快照包含 manifest、manifest checksum、source checksum 和所选 Provider adaptation。
+`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles` 管理本地受验证的 JSON Manifest。源必须位于 `NEXA_SKILL_BUNDLE_ROOT` 内，禁止符号链接、路径逃逸和缺失 entry；工具仅允许 Read/Grep/Glob，MCP 仅允许 Workspace 引用，Provider adaptation 使用封闭枚举。Job 创建时重新验证 exact version source tree，并快照有界 UTF-8 声明 entry 与逐项 checksum；后续源变化不影响 Task。
 
 ### 11. GitHub App Routing
 
@@ -214,7 +214,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 ### 13. Provider Execution
 
-`POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt 或原始 stderr，也不会绕过人工 GitHub 发布审核。
+`POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、原生 Skill 物化、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Skill 仅复制快照中声明 entry，自动 Skill 加入 Prompt 列表，旧/篡改快照在 Provider 启动前失败。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt、Skill 内容或原始 stderr，也不会绕过人工 GitHub 发布审核。
 
 ### 14. Review Synthesis 与 Final Finding
 

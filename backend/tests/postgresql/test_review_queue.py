@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import hashlib
 from uuid import uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy import create_engine, insert, text
 
 from app.db import schema as domain
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
+from app.modules.agent_runner.skill_bundles import SkillBundleService
 
 
 @pytest.fixture(autouse=True)
@@ -90,6 +92,42 @@ def _create_job(service, ids):
     )
 
 
+def _skill_manifest() -> dict:
+    return {
+        "kind": "SkillBundle", "schema_version": 1, "key": "read-only-review", "version": 1, "status": "draft",
+        "skills": [{"name": "correctness-review", "entry": "SKILL.md", "invocation": "automatic"}],
+        "tools": {"mode": "allowlist", "allow": ["Read", "Grep", "Glob"]},
+        "mcp_servers": {"mode": "allowlist", "allow": []},
+        "provider_adaptations": {
+            "qoder": {"tool_policy": "read_grep_glob_allowlist", "structured_output": "embedded_schema", "session_mode": "no_persistence"},
+            "codex": {"permission_profile": "nexa-review", "sandbox": "read-only", "approval_policy": "never", "structured_output": "output_schema", "session_mode": "ephemeral"},
+        },
+        "compatibility": {
+            "providers": ["qoder", "codex"], "required_capabilities": ["structured_output", "repository_read"],
+            "forbidden_capabilities": ["write", "command_network"],
+        },
+    }
+
+
+def _published_skill(engine, root, workspace_id):
+    source = root / "review"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("# Review\nRead only.\n")
+    service = SkillBundleService(engine, root)
+    bundle = service.create(workspace_id, "read-only-review", "Review", "Read-only review", str(source), _skill_manifest())
+    draft = service.list_versions(bundle["id"], workspace_id)[0]
+    return service.publish(draft["id"], workspace_id, draft["etag"]), source
+
+
+def _skill_plan(service, ids, skill_version_id):
+    plan = service.create_plan(ids["workspace"], f"skill-{uuid4()}", "Skill", "Skill plan")
+    service.add_plan_item(
+        plan["id"], ids["workspace"], "correctness", True, 1,
+        ids["worker_profile"], ids["model"], ids["prompt_version"], skill_version_id,
+    )
+    return plan
+
+
 def test_plan_job_and_task_snapshots_are_immutable(migrated_database) -> None:
     engine = create_engine(migrated_database)
     service = ReviewQueueService(engine)
@@ -162,6 +200,50 @@ def test_concurrent_claims_heartbeat_recovery_and_retry(migrated_database) -> No
     refreshed = service.get_task(task['id'])
     assert refreshed['status'] == 'queued'
     assert refreshed['auto_retry_remaining'] == 3
+    engine.dispose()
+
+
+def test_job_snapshot_captures_immutable_skill_entries(migrated_database, tmp_path) -> None:
+    engine = create_engine(migrated_database)
+    root = tmp_path / "bundles"
+    queue = ReviewQueueService(engine, skill_root=root)
+    ids = _setup(engine, queue)
+    published, source = _published_skill(engine, root, ids["workspace"])
+    plan = _skill_plan(queue, ids, published["id"])
+
+    job = queue.create_job(
+        ids["workspace"], ids["repository"], 7, "main", "a" * 40, plan["id"], ids["user"], "diff",
+    )
+    snapshot = queue.list_tasks(job["id"])[0]["skill_snapshot"]
+    content = "# Review\nRead only.\n"
+    assert snapshot["skill_entries"] == [{
+        "name": "correctness-review", "entry": "SKILL.md", "invocation": "automatic",
+        "content": content, "content_checksum": "sha256:" + hashlib.sha256(content.encode()).hexdigest(),
+    }]
+    assert snapshot["skill_entries"][0]["content_checksum"].startswith("sha256:")
+    assert "source_uri" not in snapshot
+
+    (source / "SKILL.md").write_text("changed after Job creation\n")
+    assert queue.get_task(queue.list_tasks(job["id"])[0]["id"])["skill_snapshot"] == snapshot
+    engine.dispose()
+
+
+def test_job_creation_rejects_skill_source_drift_atomically(migrated_database, tmp_path) -> None:
+    engine = create_engine(migrated_database)
+    root = tmp_path / "bundles"
+    queue = ReviewQueueService(engine, skill_root=root)
+    ids = _setup(engine, queue)
+    published, source = _published_skill(engine, root, ids["workspace"])
+    plan = _skill_plan(queue, ids, published["id"])
+    (source / "SKILL.md").write_text("drifted before Job creation\n")
+
+    with pytest.raises(ReviewQueueError) as caught:
+        queue.create_job(
+            ids["workspace"], ids["repository"], 7, "main", "a" * 40, plan["id"], ids["user"], "diff",
+        )
+    assert caught.value.code == "skill_bundle.source_changed"
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM agent_runner.review_jobs")).scalar_one() == 0
     engine.dispose()
 
 

@@ -19,6 +19,7 @@ Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构
 - **真实 GitHub 接入**：使用 GitHub CLI 轮询 open PR，支持 ETag/304、分页、Head SHA 去重和限流退避。
 - **远程 Agent 执行**：Worker 拉取 PR Head，生成 diff，并调用 Qoder CLI 非交互 Review。
 - **结构化 Findings**：统一使用 P0–P3 优先级、文件路径、行号、问题描述和修复建议。
+- **版本化 Prompt 与 Skill**：Job 创建时快照 published Prompt 和有界 Skill entry；Reviewer 在 Temporary Provider Home 物化 Qoder/Codex 原生 Skill，不执行脚本或读取可变 live source。
 - **多语言内容**：Findings 与发布评论支持 English、简体中文、한국어。
 - **人工审核闭环**：支持编辑、批准、拒绝、单条 Approve + Publish 和 Request changes。
 - **可控发布**：只有 `approved` finding 能发布 inline comment；自建 PR 的 Request changes 自动回退为 COMMENT Review。

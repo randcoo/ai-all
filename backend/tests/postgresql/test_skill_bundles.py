@@ -51,6 +51,7 @@ def test_create_publish_snapshot_source_change_and_archive(migrated_database, tm
     assert published["status"] == "published"
     snapshot = service.snapshot(published["id"], workspace_id, "codex")
     assert snapshot["selected_provider_adaptation"]["permission_profile"] == "nexa-review"
+    assert snapshot["skill_entries"][0]["content"] == "# Review\nRead only.\n"
     assert "secret" not in snapshot and "command" not in snapshot
 
     current = service.get(bundle["id"], workspace_id)

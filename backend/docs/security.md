@@ -108,9 +108,10 @@ Prompt 明确要求：
 - Worker 提供的仓库路径必须解析在 `WORK_ROOT` 内；逃逸仓库根目录的符号链接在 Provider 调用前拒绝。
 - Credential 按 Task 快照中的 ID、Owner、Provider、版本和 KEK 版本精确解析，撤销、过期或版本不匹配时失败关闭。
 - 每次执行使用新的 `0700` Temporary Provider Home，成功、失败、超时和取消均清理；子进程环境不继承 GitHub、Nexa API 或 Webhook Secret。
+- Skill 只从 Task 不可变快照物化声明 entry 到 Home 的 `skills/{name}/SKILL.md`；执行前复核 manifest/adaptation/逐项 checksum、64 KiB/1 MiB 上限、UTF-8/NUL、名称与路径，拒绝脚本和任意辅助文件。旧快照缺少内容时失败关闭，不回读 live source。
 - Qoder 保留 Read/Grep/Glob allowlist 和路径 hook；Codex 只接受 Operator 提供的 permission profile，缺失时返回 503，不能回退到 full-access。
 - Finding 与 Task 完成状态在同一事务写入；重复完成由 running/Worker 守卫拒绝。
-- 执行 Audit 只记录 Provider、Model、Attempt、耗时和错误码，不记录 Secret、完整 Prompt 或原始 stderr。
+- 执行 Audit 只记录 Provider、Model、Attempt、耗时、错误码和 Skill key/version/checksum/entry count，不记录 Skill 内容、Secret、完整 Prompt 或原始 stderr。
 
 ### 4.6 Synthesis 与 Final Finding 边界
 

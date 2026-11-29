@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**354**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis、Final Finding Review、PostgreSQL Publication 和 Kubernetes Workload 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**372**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis、Final Finding Review、PostgreSQL Publication 和 Kubernetes Workload 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -79,6 +79,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | Provider Execution | `test_provider_adapters.py`、`test_provider_execution_api.py`、`tests/postgresql/test_provider_execution.py` | 固定 argv、精确 Credential、Home 清理、路径/符号链接、Heartbeat、结构化 Finding、原子回滚、超时分类、审计脱敏、Worker API |
 | Review Synthesis / Final Finding | `test_synthesis_contracts.py`、`test_synthesis_api.py`、`tests/postgresql/test_synthesis_migration.py`、`tests/postgresql/test_review_synthesis.py` | 0004 迁移、canonical hash、冲突聚簇、确定性跨引用、强模型隔离、repair/retry、原子回滚、manual fallback、ETag、人工决策、terminal 保护、无 GitHub 副作用 |
 | PostgreSQL Publication | `test_publication_contracts.py`、`test_final_finding_publication_api.py`、`tests/postgresql/test_github_publication_adapter.py`、`tests/postgresql/test_final_finding_publication.py` | marker/渲染、GHES App/PAT、approved Claim、Attempt、并发、幂等恢复、Head 校验、失败重试、Request changes 自建回退、审计脱敏 |
+| Skill materialization | `test_skill_execution.py`、`tests/postgresql/test_review_queue.py`、`tests/postgresql/test_provider_execution.py` | 不可变 entry 捕获、源漂移原子拒绝、原生 Qoder/Codex 布局、frontmatter/invocation、checksum/路径/重复/文本/大小边界、Provider 启动前失败、Home 清理、Audit 脱敏 |
 | Kubernetes Workload | `test_workload_runners.py`、`test_workload_startup.py`、`test_review_repository.py`、`tests/postgresql/test_workload_startup_postgresql.py` | Runner 注册/Claim/空闲心跳/SIGTERM/失败清理、Publisher recovery、迁移门禁、Runtime 只读版本、Git 凭据隔离/redirect/process-group timeout、清单角色与安全约束 |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |

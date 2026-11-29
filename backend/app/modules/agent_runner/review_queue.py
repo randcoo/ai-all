@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -9,6 +11,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db import schema as domain
+from app.modules.agent_runner.skill_bundles import SkillBundleError
+from app.modules.agent_runner.skill_execution import capture_skill_snapshot
 
 
 LEASE_SECONDS = 60
@@ -44,8 +48,9 @@ def _jsonable(value: Any) -> Any:
 
 
 class ReviewQueueService:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, skill_root: Path | None = None) -> None:
         self.engine = engine
+        self.skill_root = Path(skill_root or os.getenv("NEXA_SKILL_BUNDLE_ROOT", "/data/skill-bundles"))
 
     def _now(self) -> datetime:
         return datetime.now(timezone.utc)
@@ -196,14 +201,7 @@ class ReviewQueueService:
                         )).mappings().first()
                         if skill is None:
                             raise ReviewQueueError(409, 'review_job.skill_not_published', 'Skill version is not published')
-                        adaptation = skill['manifest']['provider_adaptations'].get(model['provider_code'])
-                        if adaptation is None:
-                            raise ReviewQueueError(409, 'review_job.skill_provider_unsupported', 'Skill Bundle does not support the Provider')
-                        skill_snapshot = {
-                            'key': skill['manifest']['key'], 'version': skill['version'],
-                            'checksum': skill['checksum'], 'source_ref': skill['source_ref'],
-                            'manifest': skill['manifest'], 'selected_provider_adaptation': adaptation,
-                        }
+                        skill_snapshot = capture_skill_snapshot(dict(skill), model['provider_code'], self.skill_root)
                         skill_checksum = skill['checksum']
                     config_snapshot = {
                         'model_profile_id': str(model['id']), 'model_id': model['model_id'],
@@ -237,6 +235,8 @@ class ReviewQueueService:
                 self._audit(connection, 'review_job.created', 'review_job', str(job_id), workspace_id, {'request_id': request_id, 'plan_id': plan_id, 'task_count': len(task_rows)})
         except ReviewQueueError:
             raise
+        except SkillBundleError as exc:
+            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
         except IntegrityError as exc:
             raise ReviewQueueError(409, 'review_job.conflict', 'Review Job or Task snapshot conflicts') from exc
         except SQLAlchemyError as exc:
