@@ -21,3 +21,11 @@ Open [Settings navigation and setup prototype](../assets/settings-navigation-pro
 - **C — Setup wizard:** six-step blank-system flow with in-memory progress and Feature Flag enablement.
 
 Screenshots: [A](../assets/settings-navigation-A.png) · [B](../assets/settings-navigation-B.png) · [C](../assets/settings-navigation-C.png).
+
+## Revised global workspace
+
+The first three variants were rejected because they felt like nested Settings and left too much unused detail space. The revised direction is a single global Settings workspace with module tabs and dense configuration blocks.
+
+Open [Global Settings workspace v2](../assets/settings-workspace-v2.html). Screenshot: [Global Settings workspace v2](../assets/settings-workspace-v2.png).
+
+Every configuration block now includes the relevant management actions: create/add, edit, enable/disable, delete, plus capability operations such as connect, pause, drain, publish, install, filter, and export. Workspaces & Repositories follows organization → repository → access selection.
