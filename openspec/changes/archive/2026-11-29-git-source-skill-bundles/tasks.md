@@ -17,7 +17,7 @@
 - [x] 3.1 Add unit tests for URI/ref rejection, argv/environment, timeout, Head mismatch, symlink cleanup, and atomic activation.
 - [x] 3.2 Add PostgreSQL/API tests for Git create/update/publish/snapshot and local backward compatibility.
 - [x] 3.3 Document source policy and real remote acceptance requirements without Secret examples.
-- [ ] 3.4 Run backend/PostgreSQL regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
+- [x] 3.4 Run backend/PostgreSQL regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 

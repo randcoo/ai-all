@@ -16,6 +16,7 @@
 - Git source unit/API tests: `31 passed`; full backend regression: `240 passed, 96 skipped, 1 warning`; complete PostgreSQL suite: `96 passed`.
 - Strict OpenSpec validation passed; regression tests cover encoded userinfo, empty query/fragment, private destinations, validator-before-activation, timeout cleanup, Git draft update/publish, old-version source identity, and invalid-manifest cleanup.
 - Schema verifier reported revision `0006_skill_version_source`, 48 tables, 23 ENUMs, 113 indexes, and `valid: true` after applying the migration to local `ai_factory`.
-- Added a credential-free remote acceptance fixture at `backend/tests/fixtures/git-skill-source/`; real GitHub clone acceptance will run against the pushed implementation commit.
+- Real GitHub acceptance: cloned `https://github.com/randcoo/ai-all.git` at `7e05c3e3ba0201473963867c691a63e0622b57ca`, created the remote fixture Bundle (`200`), published it (`200`), and generated a Codex snapshot (`200`) whose source_ref contains the exact commit and tree checksum.
 - Documentation link/fence/Secret check: 157 tracked/new Markdown files passed after archive.
 - Archived as `2026-11-29-git-source-skill-bundles`; all 16 canonical specs passed strict validation.
+- Implementation committed as `7e05c3e` and pushed to `origin/main`; delivery task closed in the follow-up commit.
