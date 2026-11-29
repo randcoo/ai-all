@@ -29,3 +29,18 @@ The first three variants were rejected because they felt like nested Settings an
 Open [Global Settings workspace v2](../assets/settings-workspace-v2.html). Screenshot: [Global Settings workspace v2](../assets/settings-workspace-v2.png).
 
 Every configuration block now includes the relevant management actions: create/add, edit, enable/disable, delete, plus capability operations such as connect, pause, drain, publish, install, filter, and export. Workspaces & Repositories follows organization → repository → access selection.
+
+## Settings v3 revision
+
+The v2 review identified two remaining issues: module switching was still a top tab bar, and the bento spans made card sizing inconsistent. Settings v3 corrects both:
+
+- Persistent secondary navigation for Agent Runner, Works Bot, Message Platform, and Graphify.
+- One vertical stack of uniform, full-width list cards.
+- Consistent row actions for create, edit, enable/disable, and delete.
+- Accessible icon buttons, switches, modal editing, skip link, focus states, and light/dark themes.
+
+Open [Settings v3 prototype](../assets/settings-workspace-v3.html). Screenshot: [Settings v3](../assets/settings-workspace-v3.png).
+
+Design system: [Settings v3 design](settings-v3-design.md).
+
+Verification: [Settings v3 quality check](settings-v3-quality-check.md).
