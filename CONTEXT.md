@@ -36,6 +36,22 @@ _Avoid_: Retry type, failure kind, error severity
 A GitHub App installation that grants Nexa access to a user or organization's repositories and can be bound to one or more Workspaces.
 _Avoid_: GitHub account, connection, token
 
+**Review Plan**:
+A Workspace configuration that defines the ordered set of specialized Review Tasks to create for a Review Job.
+_Avoid_: Reviewer list, workflow, pipeline
+
+**Review Plan Item**:
+One role/model/prompt/skill combination within a Review Plan, including whether it is required and its scheduling order.
+_Avoid_: Reviewer config, task template, stage
+
+**Issue Catalog**:
+The extensible reference taxonomy used to classify Task Findings and Final Findings.
+_Avoid_: Category list, finding type enum, taxonomy table
+
+**Finding Source**:
+The lineage link between a Final Finding and a Task Finding, including the Synthesis decision made about that source.
+_Avoid_: Reference, citation, origin
+
 **Review Task**:
 One specialized execution within a Review Job, using a specific Worker Profile, Provider, Model, Prompt, and Skill Bundle.
 _Avoid_: Sub-job, reviewer run, work item

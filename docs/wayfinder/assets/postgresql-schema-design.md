@@ -1,7 +1,7 @@
 # Nexa PostgreSQL Schema Design
 
 Status: proposed Wayfinder resolution asset
-Scope: `ai_factory` PostgreSQL database, Alembic baseline, and one-time SQLite import
+Scope: `ai_factory` PostgreSQL greenfield schema and Alembic baseline
 
 ## 1. Design principles
 
@@ -20,8 +20,7 @@ Scope: `ai_factory` PostgreSQL database, Alembic baseline, and one-time SQLite i
 | --- | --- |
 | `platform` | Users, Workspaces, Membership, Settings, Feature Flags, Audit |
 | `integrations` | Provider catalog/credentials, GitHub App/webhook state, and Worker instances |
-| `agent_runner` | Repositories, Review Jobs/Tasks, raw/final Findings, Synthesis, Prompt/Skill versions, Worker profiles, queue and polling state |
-| `migration_stage` | Temporary raw SQLite landing tables used only by the one-time importer |
+| `agent_runner` | Repositories, Review Plans/Jobs/Tasks, raw/final Findings, Synthesis, Prompt/Skill versions, Worker profiles, queue and polling state |
 
 Alembic owns the `alembic_version` table in its configured schema. Application roles should not own schema objects.
 
@@ -324,10 +323,14 @@ Unique: `pod_name`. Index: `(status, last_heartbeat_at)`.
 ```mermaid
 erDiagram
     workspaces ||--o{ repositories : owns
+    workspaces ||--o{ review_plans : configures
+    review_plans ||--o{ review_plan_items : contains
     repositories ||--o{ review_jobs : reviews
     review_jobs ||--o{ review_tasks : contains
     review_tasks ||--o{ review_task_attempts : records
     review_tasks ||--o{ review_task_findings : produces
+    issue_catalog ||--o{ review_task_findings : classifies
+    issue_catalog ||--o{ findings : classifies
     review_jobs ||--o{ review_synthesis_runs : synthesizes
     review_synthesis_runs ||--o{ findings : finalizes
     findings ||--o{ finding_sources : cites
@@ -458,6 +461,46 @@ Unique: `(bundle_id, version)`. Partial unique index: one published version per 
 
 Partial unique index: one enabled profile per Workspace. Reviewer Pod instances are stored in `integrations.worker_instances`.
 
+### `agent_runner.review_plans`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `workspace_id` | `uuid` FK → `workspaces.id` | |
+| `key`, `name`, `description` | `text` | |
+| `enabled` | `boolean` | |
+| `created_by`, `updated_by` | `uuid` FK → `users.id` | |
+| `created_at`, `updated_at`, `deleted_at` | `timestamptz` | |
+
+Unique: `(workspace_id, key)` excluding deleted rows.
+
+### `agent_runner.review_plan_items`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `plan_id` | `uuid` FK → `review_plans.id` | `ON DELETE CASCADE` |
+| `role` | `text` | Specialized reviewer role |
+| `required` | `boolean` | Default true |
+| `order` | `integer` | Positive scheduling order |
+| `worker_profile_id` | `uuid` FK → `worker_profiles.id` | |
+| `model_profile_id` | `uuid` FK → `model_profiles.id` | |
+| `prompt_version_id` | `uuid` FK → `prompt_template_versions.id` | Nullable |
+| `skill_version_id` | `uuid` FK → `skill_bundle_versions.id` | Nullable |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Unique: `(plan_id, role, model_profile_id)`.
+
+### `agent_runner.issue_catalog`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `code` | `text` PK | Stable issue type |
+| `display_name`, `description` | `text` | |
+| `default_severity` | `agent_runner.finding_severity` | Optional guidance |
+| `enabled` | `boolean` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
 ### `agent_runner.review_jobs`
 
 | Column | Type | Notes |
@@ -491,7 +534,7 @@ Indexes:
 - `(repository_id, pr_number, created_at desc)`;
 - `(synthesis_status, created_at desc)`.
 
-Legacy `comment_status`, `comment_error`, and `comment_url` are not carried into the domain table; the importer preserves them in `migration_stage.jobs`.
+Legacy SQLite `comment_status`, `comment_error`, and `comment_url` fields are not part of the greenfield PostgreSQL model.
 
 ### `agent_runner.review_tasks`
 
@@ -499,8 +542,10 @@ Legacy `comment_status`, `comment_error`, and `comment_url` are not carried into
 | --- | --- | --- |
 | `id` | `uuid` PK | |
 | `job_id` | `uuid` FK → `review_jobs.id` | `ON DELETE CASCADE` |
+| `plan_item_id` | `uuid` FK → `review_plan_items.id` | Snapshot source; RESTRICT on hard delete |
 | `role` | `text` | For example `security`, `correctness`, `tests` |
 | `required` | `boolean` | Default true |
+| `order` | `integer` | Snapshot scheduling order |
 | `worker_profile_id` | `uuid` FK → `worker_profiles.id` | |
 | `model_profile_id` | `uuid` FK → `model_profiles.id` | Snapshot reference |
 | `provider_code` | `text` FK → `provider_catalog.code` | Snapshot |
@@ -525,7 +570,7 @@ Unique: `(job_id, role, model_profile_id)`.
 
 Indexes:
 
-- partial queue index on `(next_attempt_at NULLS FIRST, queued_at, id)` where `status = 'queued'`;
+- partial queue index on `(required DESC, order, next_attempt_at NULLS FIRST, queued_at, id)` where `status = 'queued'`;
 - partial lease index on `(lease_expires_at)` where `status = 'running'`;
 - `(job_id, status, role)`;
 - `(worker_id, status)`.
@@ -696,37 +741,9 @@ Unique: `(workspace_id, key_hash)`.
 - Queue indexes are partial so completed history does not bloat the active queue index.
 - Constraint names follow `<table>_<column>_fkey`, `<table>_<column>_check`, and `<table>_<purpose>_uq` conventions.
 
-## 8. SQLite migration mapping
+## 8. Greenfield policy
 
-The importer first lands raw rows in `migration_stage`, then transforms them into the target schema inside a controlled cutover.
-
-| SQLite source | PostgreSQL target | Mapping |
-| --- | --- | --- |
-| `jobs.id` | `review_jobs.id` | Preserve UUID |
-| `jobs.request_json.repository` | `repositories.full_name` + `review_jobs.repository_id` | Create/reuse legacy Workspace Repository |
-| `jobs.request_json.pr_number/base_branch/head_sha/mode/source` | `review_jobs` columns | Parse and validate |
-| `jobs.status` | `review_jobs.status` + default `review_tasks.status` | Parent `running` → `queued`; completed/failed preserved; create one `legacy` Task |
-| `jobs.result/raw_output/summary/error` | `review_jobs` and default `review_tasks` | Parse JSON when possible; copy result to Task for lineage |
-| `jobs.review_status` | `review_jobs.review_status` | Map legacy values |
-| `jobs.comment_*` | `migration_stage.jobs` | Preserve raw legacy metadata only |
-| `jobs.request_changes_review_*` | `review_jobs.request_changes_review_*` | Preserve |
-| `findings.*` | `findings.*` + `review_task_findings` + `finding_sources` | Preserve final Finding ID; create raw Task Finding and source link |
-| `findings.translations_json` | `findings.translations` and Task Finding translations | Parse TEXT JSON into JSONB |
-| `idempotency.key_hash/job_id` | `idempotency_keys` | Attach to legacy Workspace |
-| `poll_state.repository` | `repositories.full_name` | Resolve legacy Workspace Repository |
-| `poll_state.page_state` | `github_poll_pages.snapshot` | Split pages and preserve ETags |
-| `pull_request_state.repository/pr_number/head_sha` | `github_pr_state` | Resolve Repository and preserve Head SHA |
-
-Additional import rules:
-
-- Create one `legacy-import` Workspace and a system Owner User if they do not exist.
-- Convert ISO timestamp strings to `timestamptz`.
-- Convert uppercase severity/side values to lowercase ENUM labels.
-- Create one default `legacy` Review Task per imported Job; copy provider/model/prompt/skill references when available, otherwise leave them null for reconfiguration.
-- Recompute Task `attempt_count` from legacy attempts, or preserve the counter when no attempt rows exist.
-- Create one synthetic `review_task_attempts` row for each legacy Task with `attempts > 0`; exact per-attempt history cannot be reconstructed.
-- Create one synthetic publication attempt for Findings that already have GitHub Comment IDs.
-- Never import plaintext credentials; legacy environment-only credentials are configured again after cutover.
+No SQLite Job, Finding, polling, or idempotency data is imported. The PostgreSQL schema is designed from scratch, and existing test PRs can be reviewed again against the new model. SQLite remains only for Demo/offline development.
 
 ## 9. Alembic baseline shape
 
@@ -735,8 +752,8 @@ The first Alembic revision should:
 1. Create schemas and ENUM types.
 2. Create all tables, constraints, and indexes in dependency order.
 3. Seed `provider_catalog` with `qoder` and `codex`.
-4. Create the legacy Workspace/User only in the import migration, not in the normal application baseline.
-5. Keep `migration_stage` objects in a separate revision so they can be dropped after verification.
+4. Seed `issue_catalog` with the initial issue taxonomy.
+5. Create no legacy Workspace, User, Task, or staging objects.
 
 Normal application startup must run Alembic migrations explicitly or through a deployment job; it must not perform additive `ALTER TABLE` at runtime.
 
@@ -744,11 +761,10 @@ Normal application startup must run Alembic migrations explicitly or through a d
 
 The schema is complete enough to implement, while these details belong to dependent tickets:
 
-- Exact Review Task/aggregation transitions and Synthesis input/output contract.
+- Exact Synthesis input/output contract and conflict-resolution policy.
 - Exact Settings key catalog and validation messages.
 - Exact AEAD ciphertext envelope and key rotation workflow.
 - Exact Prompt/Skill manifest fields and interpolation rules.
 - Exact GitHub App installation state machine and webhook routing.
-- Exact cutover verification and rollback runbook.
 
 These deferrals do not change table ownership, primary relationships, or PostgreSQL type choices.

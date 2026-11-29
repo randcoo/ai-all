@@ -6,7 +6,7 @@ status: open
 
 ## Destination
 
-Produce an implementation-ready design for the `ai_factory` PostgreSQL data layer, SQLite-to-PostgreSQL cutover, and Agent Runner Settings: GitHub App/Webhook, per-user Provider credentials, Qoder/Codex models, versioned Prompt Templates and Skill Bundles, two fixed distributed Reviewer Pods, multi-model Review Tasks, strong-model synthesis, and human-approved Final Findings. Full multi-user authentication and role management are deferred while their schema boundaries are preserved.
+Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfield data layer and Agent Runner Settings: GitHub App/Webhook, per-user Provider credentials, Qoder/Codex models, versioned Prompt Templates and Skill Bundles, two fixed distributed Reviewer Pods, multi-model Review Tasks, strong-model synthesis, and human-approved Final Findings. Full multi-user authentication and role management are deferred while their schema boundaries are preserved.
 
 ## Notes
 
@@ -21,24 +21,26 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL data laye
 
 ## Decisions so far
 
-- [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and one-time SQLite cutover are fixed. The original in-process Worker detail is superseded by the distributed Reviewer decision below.
-- [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and staging-based SQLite import is fixed.
+- [Confirm PostgreSQL, Settings, and Worker direction](tickets/confirm-postgresql-settings-and-worker-direction.md): PostgreSQL `ai_factory` is canonical and greenfield; Settings scope, Provider ownership, GitHub App, encrypted per-user credentials, versioned prompts/skills, bounded workers, and no SQLite data import are fixed. The original in-process Worker detail is superseded by the distributed Reviewer decision below.
+- [Choose PostgreSQL schema and ownership boundaries](tickets/choose-postgresql-schema-and-ownership.md): A PostgreSQL-native three-schema model with UUID/ENUM/JSONB/timestamptz, relational history, Workspace ownership, immutable snapshots, partial/GIN indexes, and no SQLite import is fixed.
 - [Choose Settings resource and precedence model](tickets/choose-settings-resource-model.md): A global Registry-driven Settings module, explicit Global/Workspace precedence, independent Feature Flags, dedicated encrypted Credential resources, optimistic API contract, menu control, and managed gh CLI runtime is fixed.
 - [Choose managed gh CLI installation state machine and API](tickets/choose-managed-gh-cli-installation.md): A shared verified binary pool with per-user preferences, bounded Installation states, official-release-only updates, atomic activation, audit logs, retention, and rollback is fixed.
 - [Choose PostgreSQL queue semantics for the single-Pod MVP](tickets/choose-postgresql-queue-semantics.md): FIFO SKIP LOCKED Claim, durable Attempts, bounded transient retry, startup recovery, human publication retry, marker deduplication, and no leases are fixed. Lease behavior is superseded by the distributed Reviewer decision below; retry and publication rules remain valid.
 - [Choose Worker resize and retry controls](tickets/choose-worker-resize-and-retry-controls.md): Two fixed distributed Reviewer Pods, one Task per Pod, persistent Worker status, Lease/heartbeat recovery, three-attempt human retry, Pause/Resume/Drain, and control-plane multi-model aggregation are fixed.
+- [Choose Review Task and aggregation data model](tickets/choose-review-task-and-aggregation-model.md): Review Plans snapshot into immutable Tasks; raw and Final Findings are separate; issue taxonomy, fingerprint clustering, source lineage, Synthesis runs, and parent state transitions are fixed without SQLite import.
 
 ## Not yet specified
 
 - Exact GitHub App installation state machine, webhook routing, and CLI supplemental-sync behavior.
 - Exact Provider capability matrix, credential ciphertext format, key rotation workflow, and Codex isolation details.
 - Exact Prompt Template and Skill Bundle manifest schema, variable interpolation, and compatibility rules.
-- Exact first-run wizard, Settings navigation states, and migration verification/rollback runbook depth.
+- Exact first-run wizard and Settings navigation states.
 
 ## Out of scope
 
 - Full multi-user login, Membership administration, and role-management UI in the first release.
 - Runtime switching between SQLite and PostgreSQL.
+- [SQLite data import and cutover](tickets/choose-sqlite-cutover-verification.md): closed as out of scope because PostgreSQL is greenfield and there is no meaningful legacy dataset.
 - HPA, Scale to Zero, dynamic replica management, and nested container execution; the first release uses two fixed Reviewer Pods with PostgreSQL Task leases.
 - External Secret Manager integration; the first version uses application-level envelope encryption with one deployment master key.
 - Per-user physical gh CLI installations, custom download URLs, arbitrary install scripts, and third-party tool marketplaces.

@@ -15,7 +15,7 @@ What exact PostgreSQL schema should Nexa use for Workspaces, Repositories, Revie
 
 The PostgreSQL target is a new relational model, not a SQLite-compatible lowest-common-denominator schema.
 
-- Use schemas `platform`, `integrations`, `agent_runner`, and temporary `migration_stage`.
+- Use schemas `platform`, `integrations`, and `agent_runner`; no staging schema is created.
 - Use UUIDv7 primary keys, native PostgreSQL ENUMs for stable domain states, `timestamptz`, JSONB snapshots, bytea ciphertext, foreign keys, CHECK constraints, partial unique indexes, composite queue indexes, and targeted GIN indexes.
 - Keep Users, Workspaces, Memberships, Settings, Feature Flags, and Audit in `platform`.
 - Keep Provider catalog/credentials and GitHub App/webhook state in `integrations`.
@@ -25,7 +25,7 @@ The PostgreSQL target is a new relational model, not a SQLite-compatible lowest-
 - Worker Profiles are configuration rows; runtime Worker threads are not persisted.
 - Add immutable `review_job_attempts` and `finding_publication_attempts` history.
 - Normalize polling into repository state, page state, and PR Head state.
-- Preserve legacy UUIDs and relationships through a one-time `migration_stage` import; running Jobs become queued and publishing Findings become failed.
+- PostgreSQL is greenfield; no legacy SQLite rows, UUIDs, or queue state are imported.
 - Use Alembic for baseline and migrations; normal application startup does not perform additive DDL.
 
 Full design: [Nexa PostgreSQL Schema Design](../assets/postgresql-schema-design.md).

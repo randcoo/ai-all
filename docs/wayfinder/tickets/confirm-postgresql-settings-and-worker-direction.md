@@ -30,10 +30,9 @@ The following direction is confirmed:
 - Agent Runner Settings contains Overview, GitHub Connections, Providers & Models, Prompt Templates, Skill Bundles, Workers, and Workspaces & Repositories. Platform Settings contains Users & Access, Feature Flags, and Audit Log.
 - Prompt Templates are versioned with draft/published/archived states. Review Jobs snapshot the published template version and may carry a one-off custom override.
 - Skill Bundles are versioned, provider-neutral manifests installed from commit-pinned Git URLs or local development directories. Installation validates schema and paths and does not execute arbitrary hooks.
-- Workers remain bounded execution slots. The first version is single Pod with two threads and simple atomic queue claiming; multi-Pod HPA, distributed leases, and complex coordination are out of scope for MVP.
-- PostgreSQL queue correctness may use `SELECT ... FOR UPDATE SKIP LOCKED`, but the design should avoid unnecessary concurrency machinery.
-- SQLite data is migrated once into PostgreSQL through an Alembic baseline plus an importer. Original IDs, relationships, and timestamps are preserved; running Jobs become queued and publishing Findings become failed.
-- Cutover uses a SQLite backup, local maintenance window, import verification, `DATABASE_URL` switch, and a read-only SQLite rollback snapshot.
+- Reviewers run as two fixed Kubernetes Pods with PostgreSQL Task leases; this supersedes the original in-process thread detail.
+- PostgreSQL queue correctness uses `SELECT ... FOR UPDATE SKIP LOCKED` plus Task Lease/heartbeat recovery.
+- PostgreSQL is greenfield. No SQLite Job, Finding, polling, or idempotency data is imported; existing test PRs may be reviewed again from scratch.
 - A blank system provides a first-run Setup Wizard and keeps core Review disabled until Provider and GitHub configuration are complete.
 - Shared `ai_factory` tables use explicit `workspace_id` and foreign keys. Database RLS is deferred.
 - A lightweight audit event table is part of the first version and never records Secret plaintext.

@@ -10,4 +10,4 @@ blocked_by:
 
 ## Question
 
-How should Nexa separate PostgreSQL migration ownership from the runtime application role, grant schema/table privileges, execute Alembic in local and Kubernetes environments, handle transactional DDL and failed imports, and remove `migration_stage` after cutover? Decide the minimum role model and operational safeguards without adding unnecessary database complexity.
+How should Nexa separate PostgreSQL migration ownership from the runtime application role, grant schema/table privileges, execute Alembic in local and Kubernetes environments, handle transactional DDL and failed migrations, and verify a greenfield baseline? Decide the minimum role model and operational safeguards without adding unnecessary database complexity.
