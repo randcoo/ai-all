@@ -32,6 +32,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Prototype Settings navigation and first-run wizard](tickets/prototype-settings-navigation-and-setup-wizard.md): Global Settings v3 is final: persistent secondary module navigation, uniform full-width list cards, complete CRUD/enable/delete actions, accessible modal editing, and light/dark themes.
 - [Choose audit event taxonomy and retention](tickets/choose-audit-event-taxonomy.md): Append-only redacted Audit Events cover configuration, credentials, GitHub, Workers, Review/publication, and migrations with 90/365-day retention and cursor-based query/export APIs.
 - [Research GitHub App installation and webhook operations](tickets/research-github-app-installation-and-webhooks.md): Installation tokens, minimum permissions, lifecycle events, HMAC verification, delivery deduplication, Workspace routing, and CLI supplemental behavior are documented.
+- [Choose GitHub App routing and CLI fallback](tickets/choose-github-app-routing-and-cli-fallback.md): A single configurable GHES instance supports Internal App mode, explicit Workspace/repository binding, signed webhook routing, stale-SHA protection, and default-off Service Account PAT fallback.
 
 ## Not yet specified
 
@@ -46,6 +47,7 @@ No additional unspecified areas. Remaining work is represented by open tickets; 
 - External Secret Manager integration; the first version uses application-level envelope encryption with one deployment master key.
 - Per-user physical gh CLI installations, custom download URLs, arbitrary install scripts, and third-party tool marketplaces.
 - GitHub organization administration or permissions beyond repository Contents and Pull Requests.
+- Public `github.com` App registration and multi-enterprise routing; the first version targets one self-hosted GHES instance.
 - PostgreSQL Row-Level Security policies in MVP; Workspace scoping is enforced in the data-access layer and RLS remains a later hardening step.
 - General business modules such as Works Bot, Message Platform, and Graphify; only their shared database boundary is considered.
 - Works Bot notification delivery and action UI; future notifications may prompt humans but cannot auto-approve, auto-retry, or auto-publish.

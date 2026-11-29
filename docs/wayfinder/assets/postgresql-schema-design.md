@@ -35,7 +35,9 @@ Alembic owns the `alembic_version` table in its configured schema. Application r
 | `platform.actor_type` | `user`, `service`, `system` |
 | `platform.audit_security_class` | `standard`, `security` |
 | `integrations.credential_status` | `active`, `revoked`, `expired` |
-| `integrations.github_installation_status` | `active`, `suspended`, `deleted` |
+| `integrations.github_installation_status` | `pending`, `active`, `suspended`, `deleted`, `error` |
+| `integrations.github_access_mode` | `github_app`, `service_account_pat`, `read_only` |
+| `integrations.github_connection_status` | `active`, `disabled`, `error` |
 | `agent_runner.review_mode` | `standard`, `custom` |
 | `agent_runner.review_source` | `api`, `github_webhook`, `github_poll` |
 | `agent_runner.review_job_status` | `queued`, `running`, `aggregating`, `completed`, `failed`, `partial_failed` |
@@ -184,9 +186,18 @@ The application role has INSERT/SELECT only. A dedicated retention role performs
 erDiagram
     provider_catalog ||--o{ provider_credentials : supports
     users ||--o{ provider_credentials : owns
+    github_enterprise_instances ||--o{ github_app_config : configures
+    github_app_config ||--o{ github_installations : registers
+    github_enterprise_instances ||--o{ github_installations : hosts
     github_installations ||--o{ workspace_github_installations : serves
     workspaces ||--o{ workspace_github_installations : binds
     github_installations ||--o{ github_webhook_events : emits
+    workspaces ||--o{ github_service_account_connections : owns
+    github_enterprise_instances ||--o{ github_service_account_connections : hosts
+    github_service_account_connections ||--o{ github_sync_runs : records
+    github_installations ||--o{ github_sync_runs : records
+    agent_runner.repositories }o--o| github_installations : accesses
+    agent_runner.repositories }o--o| github_service_account_connections : accesses
     tool_runtimes ||--o{ tool_installations : records
     tool_installations ||--o{ tool_installation_events : logs
     users ||--o{ user_tool_preferences : chooses
@@ -222,17 +233,50 @@ Partial unique index: one active credential per `(user_id, provider_code)` exclu
 
 The exact AEAD envelope format is decided in the credential-lifecycle ticket; the schema stores ciphertext and key version without assuming a specific library layout.
 
+### `integrations.github_enterprise_instances`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `host` | `text` | Unique GHES hostname |
+| `display_name` | `text` | |
+| `enabled` | `boolean` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+The first version enables one row. Public `github.com` is not a supported target.
+
+### `integrations.github_app_config`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
+| `client_id` | `text` | GitHub App client ID |
+| `private_key_secret_ref` | `text` | Deployment Secret reference |
+| `webhook_secret_ref` | `text` | Deployment Secret reference |
+| `permissions`, `events` | `jsonb` | App registration snapshot |
+| `enabled` | `boolean` | |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Private key and webhook secret values are never stored in PostgreSQL.
+
 ### `integrations.github_installations`
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | `uuid` PK | |
-| `github_installation_id` | `bigint` | Unique GitHub ID |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
+| `app_config_id` | `uuid` FK → `github_app_config.id` | |
+| `github_installation_id` | `bigint` | Unique within enterprise instance |
 | `account_login` | `text` | User or organization login |
 | `account_type` | `text` | `user` or `organization` |
 | `status` | `integrations.github_installation_status` | |
 | `permissions` | `jsonb` | Installed permission snapshot |
+| `token_ciphertext`, `token_key_version`, `token_expires_at` | `bytea`, `text`, `timestamptz` | Encrypted short-lived IAT cache |
+| `last_sync_at`, `last_error_code`, `last_error`, `failure_count` | `timestamptz`, `text`, `text`, `integer` | Sanitized health |
 | `created_at`, `updated_at`, `suspended_at`, `deleted_at` | `timestamptz` | |
+
+Unique: `(enterprise_instance_id, github_installation_id)`.
 
 ### `integrations.workspace_github_installations`
 
@@ -241,9 +285,44 @@ The exact AEAD envelope format is decided in the credential-lifecycle ticket; th
 | `workspace_id` | `uuid` FK → `workspaces.id` | Composite PK |
 | `installation_id` | `uuid` FK → `github_installations.id` | Composite PK |
 | `is_primary` | `boolean` | Default true |
+| `status` | `integrations.github_connection_status` | Default active |
+| `last_sync_at`, `last_error_code`, `last_error` | `timestamptz`, `text`, `text` | Sanitized health |
 | `created_at`, `updated_at` | `timestamptz` | |
 
 Partial unique index: one primary Installation per Workspace.
+
+### `integrations.github_service_account_connections`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `workspace_id` | `uuid` FK → `workspaces.id` | |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
+| `access_mode` | `integrations.github_access_mode` | `service_account_pat` or `read_only` |
+| `token_secret_ref` | `text` | Secret reference, never plaintext |
+| `status` | `integrations.github_connection_status` | |
+| `created_by` | `uuid` FK → `users.id` | |
+| `last_validated_at`, `last_error_code`, `last_error` | `timestamptz`, `text`, `text` | Sanitized health |
+| `created_at`, `updated_at`, `revoked_at` | `timestamptz` | |
+
+Partial unique index: one active Service Account Connection per Workspace and enterprise instance.
+
+### `integrations.github_sync_runs`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` PK | |
+| `workspace_id` | `uuid` FK → `workspaces.id` | |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
+| `installation_id` | `uuid` FK → `github_installations.id` | Nullable in PAT mode |
+| `service_account_connection_id` | `uuid` FK → `github_service_account_connections.id` | Nullable in App mode |
+| `trigger` | `text` | CHECK: `manual`, `scheduled`, `recovery` |
+| `status` | `text` | CHECK: `queued`, `running`, `succeeded`, `failed` |
+| `stats` | `jsonb` | Repositories, PRs, jobs, ignored counts |
+| `error_code`, `error` | `text` | Sanitized failure |
+| `started_at`, `finished_at`, `created_at` | `timestamptz` | |
+
+CHECK: exactly one of Installation or Service Account Connection is set.
 
 ### `integrations.github_webhook_events`
 
@@ -251,9 +330,11 @@ Partial unique index: one primary Installation per Workspace.
 | --- | --- | --- |
 | `id` | `uuid` PK | |
 | `delivery_id` | `text` | Unique GitHub delivery ID |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
 | `installation_id` | `uuid` FK → `github_installations.id` | Nullable for non-installation events |
 | `event_type`, `action` | `text` | |
 | `repository_id` | `uuid` FK → `agent_runner.repositories.id` | Nullable until resolved |
+| `head_sha` | `text` | Nullable PR Head SHA |
 | `payload` | `jsonb` | Original event payload |
 | `received_at`, `processed_at` | `timestamptz` | |
 | `status` | `text` | CHECK: `received`, `processed`, `ignored`, `failed` |
@@ -373,11 +454,18 @@ erDiagram
 | --- | --- | --- |
 | `id` | `uuid` PK | |
 | `workspace_id` | `uuid` FK → `workspaces.id` | |
+| `enterprise_instance_id` | `uuid` FK → `github_enterprise_instances.id` | |
 | `github_repo_id` | `bigint` | GitHub numeric ID |
 | `owner`, `name`, `full_name` | `text` | `full_name` remains authoritative slug |
 | `default_branch` | `text` | |
+| `access_mode` | `integrations.github_access_mode` | |
+| `installation_id` | `uuid` FK → `github_installations.id` | Nullable outside App mode |
+| `service_account_connection_id` | `uuid` FK → `github_service_account_connections.id` | Nullable outside PAT mode |
 | `enabled` | `boolean` | |
+| `last_sync_at`, `last_error_code`, `last_error` | `timestamptz`, `text`, `text` | Sanitized health |
 | `created_at`, `updated_at`, `deleted_at` | `timestamptz` | |
+
+CHECK: App mode requires only `installation_id`; PAT mode requires only `service_account_connection_id`; read-only mode may omit both.
 
 Unique: `(workspace_id, github_repo_id)` and `(workspace_id, full_name)` excluding deleted rows.
 

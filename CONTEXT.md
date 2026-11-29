@@ -36,6 +36,30 @@ _Avoid_: Retry type, failure kind, error severity
 A GitHub App installation that grants Nexa access to a user or organization's repositories and can be bound to one or more Workspaces.
 _Avoid_: GitHub account, connection, token
 
+**GitHub Enterprise Instance**:
+The configured GitHub Enterprise Server host that owns App registration, API endpoints, Git access, and CLI identity.
+_Avoid_: GitHub host, enterprise server, GHE
+
+**Workspace GitHub Binding**:
+The authorized relationship between a Workspace and a GitHub Installation, including primary status and synchronization state.
+_Avoid_: Installation link, workspace connection, repository binding
+
+**Service Account Connection**:
+A Workspace-owned GitHub identity used for PAT fallback when GitHub App installation is unavailable.
+_Avoid_: Service account, PAT, fallback token
+
+**Repository Registration**:
+A Workspace-owned record that selects a GitHub repository for Review and identifies the Installation or Service Account Connection used for access.
+_Avoid_: Repo, project, work
+
+**Webhook Delivery**:
+One signed GitHub event delivery identified by its unique delivery ID and processed at most once for routing and idempotency.
+_Avoid_: Webhook event, notification, payload
+
+**CLI Sync Run**:
+One supplemental GitHub CLI synchronization attempt using an Installation-scoped or Service Account identity.
+_Avoid_: Poll, reconciliation, refresh
+
 **Review Plan**:
 A Workspace configuration that defines the ordered set of specialized Review Tasks to create for a Review Job.
 _Avoid_: Reviewer list, workflow, pipeline
