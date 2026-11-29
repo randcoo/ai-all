@@ -41,6 +41,6 @@ The v2 review identified two remaining issues: module switching was still a top 
 
 Open [Settings v3 prototype](../assets/settings-workspace-v3.html). Screenshot: [Settings v3](../assets/settings-workspace-v3.png).
 
-Design system: [Settings v3 design](settings-v3-design.md).
+Design system: [Settings v3 design](../assets/settings-v3-design.md).
 
-Verification: [Settings v3 quality check](settings-v3-quality-check.md).
+Verification: [Settings v3 quality check](../assets/settings-v3-quality-check.md).
