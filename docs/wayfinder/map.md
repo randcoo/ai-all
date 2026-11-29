@@ -33,6 +33,7 @@ Produce an implementation-ready design for the `ai_factory` PostgreSQL greenfiel
 - [Choose audit event taxonomy and retention](tickets/choose-audit-event-taxonomy.md): Append-only redacted Audit Events cover configuration, credentials, GitHub, Workers, Review/publication, and migrations with 90/365-day retention and cursor-based query/export APIs.
 - [Research GitHub App installation and webhook operations](tickets/research-github-app-installation-and-webhooks.md): Installation tokens, minimum permissions, lifecycle events, HMAC verification, delivery deduplication, Workspace routing, and CLI supplemental behavior are documented.
 - [Choose GitHub App routing and CLI fallback](tickets/choose-github-app-routing-and-cli-fallback.md): A single configurable GHES instance supports Internal App mode, explicit Workspace/repository binding, signed webhook routing, stale-SHA protection, and default-off Service Account PAT fallback.
+- [Choose PostgreSQL roles and migration execution model](tickets/choose-postgresql-roles-and-migration-execution.md): Separate Migrator/Runtime/Retention roles, advisory-locked Alembic Jobs, transactional DDL, bounded data migrations, roll-forward recovery, and greenfield baseline verification are fixed.
 
 ## Not yet specified
 

@@ -160,6 +160,26 @@ _Avoid_: User setting, tool config, installation
 A controlled capability switch whose state and rollout reason are stored in Nexa Settings.
 _Avoid_: Toggle, environment variable, kill switch
 
+**Migration Owner**:
+The database role that owns the Nexa schemas and is allowed to execute versioned schema and seed migrations.
+_Avoid_: Migration user, DDL role, database admin
+
+**Runtime Role**:
+The least-privilege database role used by API and Reviewer processes for business data access without DDL rights.
+_Avoid_: App role, service role, database user
+
+**Retention Role**:
+The dedicated database role allowed to delete expired Audit Events without modifying business data.
+_Avoid_: Cleanup role, audit admin, purge user
+
+**Migration Run**:
+One controlled execution of database migrations against a specific environment and target revision.
+_Avoid_: Deployment, schema update, migration job
+
+**Schema Baseline**:
+The verified initial PostgreSQL schema, constraints, indexes, seed data, and privileges created from an empty database.
+_Avoid_: Initial migration, schema dump, database template
+
 **Audit Event**:
 An immutable, redacted record of a security- or configuration-relevant action, scoped to an actor, target, and optional Workspace.
 _Avoid_: Log, history row, trace

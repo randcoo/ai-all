@@ -22,7 +22,7 @@ Scope: `ai_factory` PostgreSQL greenfield schema and Alembic baseline
 | `integrations` | Provider catalog/credentials, GitHub App/webhook state, and Worker instances |
 | `agent_runner` | Repositories, Review Plans/Jobs/Tasks, raw/final Findings, Synthesis, Prompt/Skill versions, Worker profiles, queue and polling state |
 
-Alembic owns the `alembic_version` table in its configured schema. Application roles should not own schema objects.
+Alembic owns the `alembic_version` table in its configured schema. `nexa_migrator` owns database objects; `nexa_runtime` receives DML/sequence privileges only; `nexa_audit_retention` receives bounded delete access to `platform.audit_events`. Application roles never own schemas or execute DDL.
 
 ## 3. PostgreSQL ENUM types
 
