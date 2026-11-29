@@ -17,6 +17,7 @@ from app.modules.agent_runner.db import (
 from app.modules.agent_runner.polling import start_poller, stop_poller
 from app.modules.agent_runner.model_profiles import ModelProfileError
 from app.modules.agent_runner.prompt_templates import PromptTemplateError
+from app.modules.agent_runner.skill_bundles import SkillBundleError
 from app.modules.agent_runner.worker import start_workers, stop_workers
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.settings.errors import SettingsError
@@ -79,6 +80,11 @@ def model_profile_error_handler(_: Request, exc: ModelProfileError) -> JSONRespo
 
 @app.exception_handler(PromptTemplateError)
 def prompt_template_error_handler(_: Request, exc: PromptTemplateError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(SkillBundleError)
+def skill_bundle_error_handler(_: Request, exc: SkillBundleError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 app.include_router(api_router)

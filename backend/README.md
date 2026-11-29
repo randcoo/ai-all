@@ -74,6 +74,8 @@ backend/
 │       │   ├── model_profile_router.py   Model Profile HTTP API
 │       │   ├── prompt_templates.py       Manifest、版本、变量与快照
 │       │   ├── prompt_template_router.py Prompt Template HTTP API
+│       │   ├── skill_bundles.py          Manifest、本地源验证、版本与快照
+│       │   ├── skill_bundle_router.py    Skill Bundle HTTP API
 │       │   └── publication.py            人工批准后的发布编排
 │       ├── settings/
 │           ├── definitions.py            Setting / Feature Flag Registry
@@ -173,6 +175,10 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 9. Prompt Templates
 
 `/api/agent-runner/v1/workspaces/{workspace_id}/prompt-templates` 管理 JSON Manifest、draft/published/archived 版本、typed variables、canonical checksum 和 ETag。发布新版本会自动归档旧版本；Task snapshot 只接受 published version，并包含 manifest、checksum、resolved variables 和 rendered-content hash。
+
+### 10. Skill Bundles
+
+`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles` 管理本地受验证的 JSON Manifest。源必须位于 `NEXA_SKILL_BUNDLE_ROOT` 内，禁止符号链接、路径逃逸和缺失 entry；工具仅允许 Read/Grep/Glob，MCP 仅允许 Workspace 引用，Provider adaptation 使用封闭枚举。快照包含 manifest、manifest checksum、source checksum 和所选 Provider adaptation。
 
 ## 文档导航
 

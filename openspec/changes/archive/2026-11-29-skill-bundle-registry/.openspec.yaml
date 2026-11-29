@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Provide a verified, credential-free Skill Bundle boundary without trusting
+  repository configuration or executing arbitrary source content.

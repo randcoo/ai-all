@@ -428,3 +428,31 @@ Manifest 示例：
 ```
 
 发布/归档/更新/删除要求 `If-Match`。published/archived 内容不可修改；snapshot 只接受 published version，返回 manifest、canonical checksum、resolved variables 和 rendered-content hash。修正迁移 `0002_prompt_lifecycle` 允许 status 生命周期变更但不放宽内容不可变性。
+
+## 15. Skill Bundles API
+
+Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。当前版本支持 `NEXA_SKILL_BUNDLE_ROOT` 下的本地受验证源；Git URL 安装不在本 change 范围。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/` | 验证本地源并创建 Bundle + draft v1 |
+| `GET` | `/` | 列出 Bundles |
+| `GET` | `/{bundle_id}` | 读取 metadata 与 ETag |
+| `DELETE` | `/{bundle_id}` | 软删除 |
+| `GET` | `/{bundle_id}/versions` | 列出版本 |
+| `POST` | `/{bundle_id}/versions` | 重新验证源并创建 draft |
+| `GET/PATCH` | `/versions/{version_id}` | 读取/更新 draft manifest |
+| `POST` | `/versions/{version_id}/publish` | 发布并归档旧版本 |
+| `POST` | `/versions/{version_id}/archive` | 归档 published 版本 |
+| `POST` | `/versions/{version_id}/snapshot` | 生成含 Provider adaptation 的 Task snapshot |
+
+安全约束：
+
+- 源路径必须解析在配置 root 内，禁止符号链接、路径逃逸和非普通文件；
+- 每个声明的 `SKILL.md` entry 必须存在；
+- 工具仅允许 `Read`、`Grep`、`Glob`；
+- MCP 仅允许 `trust=workspace` 的 server ID；
+- Provider adaptation 只接受封闭枚举，不接受 raw flag、command、URL 或 hook；
+- snapshot 只接受 published version，包含 manifest checksum、source checksum、source URI 和所选 Provider adaptation。
+
+修正迁移 `0003_version_immutability` 让共享不可变触发器同时支持 Prompt 与 Skill Bundle 版本表。

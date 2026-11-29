@@ -24,7 +24,7 @@ EXPECTED_ISSUES = {
     "correctness", "security", "tests", "error_handling", "performance",
     "maintainability", "documentation", "other",
 }
-EXPECTED_REVISION = "0002_prompt_lifecycle"
+EXPECTED_REVISION = "0003_version_immutability"
 
 
 class BaselineVerificationError(RuntimeError):

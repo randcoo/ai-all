@@ -245,6 +245,8 @@ PostgreSQL baseline 由 `backend/alembic/versions/0001_baseline.py` 定义，使
 
 修正迁移 `0002_prompt_lifecycle` 允许 Prompt Template 从 published 过渡到 archived 时同步 manifest status，同时继续禁止内容、version、checksum 或 template 关系变更。
 
+修正迁移 `0003_version_immutability` 将共享触发器泛化到 Prompt Template 与 Skill Bundle 两种版本表，避免引用某一专有父字段。
+
 ## 9. 运维注意
 
 - SQLite 文件必须放在持久化卷上。

@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**179**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile 和 Prompt Template 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**188**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template 和 Skill Bundle 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -73,6 +73,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | Provider Credentials | `test_provider_credential_crypto.py`、`tests/postgresql/test_provider_credentials*.py`、`test_provider_credentials_api.py` | AES-GCM/AAD/KEK、轮换、撤销、精确版本、临时 Home、metadata-only API、审计无 Secret |
 | Model Profiles | `test_model_profile_validation.py`、`tests/postgresql/test_model_profiles*.py`、`test_model_profiles_api.py` | 参数校验、ETag、默认唯一性、Workspace 隔离、软删除、credential-free snapshot、HTTP |
 | Prompt Templates | `test_prompt_template_manifest.py`、`tests/postgresql/test_prompt_templates*.py`、`test_prompt_templates_api.py` | Manifest、变量、checksum、发布/归档、不可变性、ETag、snapshot、HTTP |
+| Skill Bundles | `test_skill_bundle_manifest.py`、`tests/postgresql/test_skill_bundles*.py`、`test_skill_bundles_api.py` | Manifest、源路径/符号链接、工具/MCP、Provider 适配、checksum、发布/归档、snapshot、HTTP |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |
