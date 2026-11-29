@@ -32,4 +32,4 @@ Review Tasks currently produce raw Findings independently. Nexa needs a control-
 - Adds no Redis, external queue, browser login, automatic approval, automatic GitHub publication, or Kubernetes deployment.
 - Real Provider acceptance still requires valid Qoder/Codex Credentials and, for Codex, an Operator-managed permission profile.
 
-Primary references: [Synthesis contract](../../../docs/wayfinder/assets/synthesis-contract-design.md), [Provider Execution canonical spec](../../specs/agent-runner/provider-execution/spec.md), and [Review Task Queue canonical spec](../../specs/agent-runner/review-task-queue/spec.md).
+Primary references: [Synthesis contract](../../../../docs/wayfinder/assets/synthesis-contract-design.md), [Provider Execution canonical spec](../../../specs/agent-runner/provider-execution/spec.md), and [Review Task Queue canonical spec](../../../specs/agent-runner/review-task-queue/spec.md).

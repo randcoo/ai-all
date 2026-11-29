@@ -50,3 +50,5 @@
 - Acceptance smoke: backend `/healthz` returned `{"status":"ok"}`, frontend returned HTTP 200, and live OpenAPI contains all Synthesis/Final Finding routes.
 - Independent Standards and Spec review agents completed. Findings addressed: shared three-attempt budget across repair, active-only Credential re-resolution, strict scalar/taxonomy validation, complete redacted Audit metadata, metadata-only Run reads, immutable cluster privileges, non-destructive downgrade, typed UUID/enum/evidence requests, RFC 9457 validation errors, Runtime-role service tests, optional-Task eligibility, and post-commit state safety. Dirty-worktree/Git-blob evidence and Synthesis config immutability findings were already fixed during review.
 - Final review-fix regression: `257 passed, 1 warning`.
+- Change archived as `2026-11-29-review-synthesis`; all 12 canonical specs passed strict validation.
+- Post-archive link/fence/secret/whitespace check: 16 Markdown files passed.

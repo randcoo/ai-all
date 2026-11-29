@@ -33,7 +33,7 @@
 - [x] 5.1 Add authenticated Synthesis, Run, manual fallback, and Final Finding routes with RFC 9457 errors and `If-Match` support.
 - [x] 5.2 Add unit, PostgreSQL, and API tests covering success, conflicts, invalid evidence, repair/retry, rollback, manual fallback, ETags, redaction, and no GitHub side effects.
 - [x] 5.3 Update backend README/API/security/testing/configuration documentation with placeholders only.
-- [ ] 5.4 Run full backend regression, OpenSpec strict validation, link/fence/secret checks, record evidence, archive, commit, and push `origin/main`.
+- [x] 5.4 Run full backend regression, OpenSpec strict validation, link/fence/secret checks, record evidence, archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 
