@@ -286,3 +286,44 @@ curl -X POST http://localhost:8000/api/agent-runner/v1/admin/findings/<finding-i
   -H "Content-Type: application/json" \
   -d '{"language":"zh"}'
 ```
+
+## 11. Settings API
+
+Base URL：`/api/settings/v1`。Settings 使用 PostgreSQL Runtime DSN，未配置 `DATABASE_URL` 时返回 `503 settings.unavailable`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/definitions` | 列出代码定义的 Setting 与 Feature Flag |
+| `GET` | `/effective?key=...&workspace_id=...` | 解析 Workspace → Global → default，并返回 `ETag` |
+| `PATCH` | `/global/{key}` | 更新 Global Setting，要求 `If-Match` |
+| `DELETE` | `/global/{key}` | 删除 Global override |
+| `PATCH` | `/workspaces/{workspace_id}/{key}` | 更新 Workspace Setting |
+| `DELETE` | `/workspaces/{workspace_id}/{key}` | 删除 Workspace override |
+| `GET` | `/feature-flags?workspace_id=...` | 列出有效 Feature Flags |
+| `PATCH` | `/feature-flags/{code}` | 更新 Global/Workspace Feature Flag，必须提供 reason |
+| `POST` | `/snapshots` | 生成不可变 Review Job 配置快照 |
+
+更新示例：
+
+```http
+PATCH /api/settings/v1/global/agent_runner.review.default_language
+X-API-Key: dev-key
+If-Match: "<etag-from-effective>"
+Content-Type: application/json
+
+{"value":"zh"}
+```
+
+Settings 错误使用 `application/problem+json`：
+
+```json
+{
+  "type": "urn:nexa:problem:settings.version_conflict",
+  "title": "Settings version conflict",
+  "status": 409,
+  "code": "settings.version_conflict",
+  "detail": "If-Match does not match current Setting state"
+}
+```
+
+缺少 `If-Match` 返回 428；未知 key 返回 404；类型/Secret 校验失败返回 400；角色不允许返回 403。当前单 API Key 作为 Bootstrap Owner，未来角色边界已在模块接口中保留。

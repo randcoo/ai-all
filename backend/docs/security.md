@@ -165,6 +165,15 @@ PostgreSQL baseline 使用三个独立角色：
 - Audit Events 禁止 UPDATE，DELETE 只允许 Retention 角色；
 - 应用启动不执行 DDL，不使用 Superuser 或共享 Migrator 凭据。
 
+Settings 额外边界：
+
+- Registry 只接受代码定义的 key/code，不提供任意配置写入；
+- 通用 Setting 递归拒绝 token/password/secret/ciphertext/private-key 字段；
+- Global 变更仅 Owner，Workspace 变更 Owner/Admin，Member 只读；
+- `If-Match` 缺失返回 428，stale 返回 409；
+- Setting/Flag 与 Audit Event 同事务，审计失败整体回滚；
+- Settings 快照只包含非 Secret 值和资源引用。
+
 ## 9. 部署安全
 
 - 容器默认非 Root 用户；

@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Provide one typed Settings module and HTTP adapter without arbitrary keys,
+  Secret values, or silent schema fallback.

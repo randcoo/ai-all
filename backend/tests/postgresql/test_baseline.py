@@ -23,44 +23,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="session")
-def migrated_database():
-    database_name = "nexa_baseline_test"
-    admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
-    migrator_url = make_url(MIGRATOR_URL).set(database=database_name)
-    with admin.connect() as connection:
-        connection.execute(
-            text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :name"),
-            {"name": database_name},
-        )
-        connection.execute(text(f'DROP DATABASE IF EXISTS "{database_name}"'))
-        connection.execute(text(f'CREATE DATABASE "{database_name}"'))
-        connection.execute(text(f'GRANT CONNECT ON DATABASE "{database_name}" TO nexa_runtime, nexa_audit_retention'))
-        connection.execute(text(f'GRANT CREATE ON DATABASE "{database_name}" TO nexa_migrator'))
-        connection.commit()
-
-    database_admin_url = make_url(ADMIN_URL).set(database=database_name)
-    database_admin = create_engine(database_admin_url, isolation_level="AUTOCOMMIT")
-    with database_admin.connect() as connection:
-        connection.execute(text('GRANT CREATE ON SCHEMA public TO nexa_migrator'))
-        connection.commit()
-    database_admin.dispose()
-
-    config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", migrator_url.render_as_string(hide_password=False))
-    command.upgrade(config, "head")
-
-    yield str(migrator_url.render_as_string(hide_password=False))
-
-    with admin.connect() as connection:
-        connection.execute(
-            text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :name"),
-            {"name": database_name},
-        )
-        connection.execute(text(f'DROP DATABASE IF EXISTS "{database_name}"'))
-    admin.dispose()
-
-
 def test_baseline_creates_canonical_schemas_tables_and_seeds(migrated_database) -> None:
     engine = create_engine(migrated_database)
     inspector = inspect(engine)

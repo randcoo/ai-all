@@ -2,9 +2,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
@@ -16,6 +16,7 @@ from app.modules.agent_runner.db import (
 )
 from app.modules.agent_runner.polling import start_poller, stop_poller
 from app.modules.agent_runner.worker import start_workers, stop_workers
+from app.modules.settings.errors import SettingsError
 
 
 @asynccontextmanager
@@ -56,6 +57,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(SettingsError)
+def settings_error_handler(_: Request, exc: SettingsError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 app.include_router(api_router)
 

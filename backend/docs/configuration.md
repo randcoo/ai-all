@@ -126,6 +126,7 @@ Deployment 将 Secret 映射为环境变量，并将 SQLite 路径放在 PVC。�
 ## 9. 配置检查清单
 
 - `API_KEY` 已设置且不是示例值；
+- `DATABASE_URL` 指向 PostgreSQL Runtime role；Settings API 需要该变量，现有 SQLite Review demo 不依赖它；
 - `MIGRATOR_DATABASE_URL` 只用于 Migration Job，不注入 API/Reviewer；
 - PostgreSQL Runtime 无 DDL，Retention 只能删除 Audit Events；
 - `SQLITE_PATH` 位于当前 Demo 持久化目录；

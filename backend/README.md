@@ -58,18 +58,24 @@ backend/
 │   │   ├── schema.py                 PostgreSQL 三 schema Core metadata
 │   │   ├── migrations.py            Alembic advisory lock
 │   │   └── verify.py                baseline drift/seed/privilege verifier
-│   └── modules/agent_runner/
-│       ├── router.py                 HTTP API
-│       ├── models.py                 创建 Review 请求模型
-│       ├── reviews.py                Finding / Review Schema
-│       ├── review_schema.json        Qoder 输出 Schema
-│       ├── db.py                     SQLite 表、迁移、事务、状态机
-│       ├── worker.py                 两个 Review Worker 与状态监控
-│       ├── tasks.py                  clone/fetch/diff/Qoder 调用
-│       ├── qoder_path_guard.py       Qoder 工具路径约束
-│       ├── polling.py                GitHub PR 轮询与限流退避
-│       ├── github.py                 gh CLI 与评论/Review 发布
-│       └── publication.py            人工批准后的发布编排
+│   └── modules/
+│       ├── agent_runner/
+│       │   ├── router.py                 HTTP API
+│       │   ├── models.py                 创建 Review 请求模型
+│       │   ├── reviews.py                Finding / Review Schema
+│       │   ├── review_schema.json        Qoder 输出 Schema
+│       │   ├── db.py                     SQLite 表、迁移、事务、状态机
+│       │   ├── worker.py                 两个 Review Worker 与状态监控
+│       │   ├── tasks.py                  clone/fetch/diff/Qoder 调用
+│       │   ├── qoder_path_guard.py       Qoder 工具路径约束
+│       │   ├── polling.py                GitHub PR 轮询与限流退避
+│       │   ├── github.py                 gh CLI 与评论/Review 发布
+│       │   └── publication.py            人工批准后的发布编排
+│       └── settings/
+│           ├── definitions.py            Setting / Feature Flag Registry
+│           ├── validation.py             类型与 Secret 校验
+│           ├── service.py                 precedence、ETag、审计、快照
+│           └── router.py                 /api/settings/v1
 ├── tests/                            自动化测试
 ├── alembic/                          PostgreSQL 迁移环境与 baseline
 ├── db/bootstrap_roles.sql            Migrator/Runtime/Retention bootstrap
@@ -141,6 +147,10 @@ Qoder 在 Review 时生成英文、简体中文和韩文内容。发布接口使
 ### 5. 最小权限与凭据隔离
 
 Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会进入 Qoder 环境，Qoder PAT 也不会进入 GitHub CLI 或 Git 环境。
+
+### 6. Settings Registry
+
+`/api/settings/v1` 提供代码定义的 Setting/Feature Flag、Global/Workspace/default precedence、ETag/If-Match、RFC 9457 错误、事务审计和 Review Job 配置快照。Settings 只使用 PostgreSQL Runtime DSN；未配置 `DATABASE_URL` 时返回 503，不回退到 SQLite 或环境变量。
 
 ## 文档导航
 

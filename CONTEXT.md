@@ -184,6 +184,14 @@ _Avoid_: Config, option, preference
 The code-registered metadata that gives a Setting Key its type, scope, default, validation schema, and UI presentation.
 _Avoid_: Setting schema, config descriptor, form definition
 
+**Setting Override**:
+A stored Global or Workspace value that replaces a lower-precedence Setting value.
+_Avoid_: Config value, user preference
+
+**Effective Setting**:
+The validated value produced by resolving Workspace override, Global override, and Registry default.
+_Avoid_: Final config, merged setting
+
 **Managed Tool Runtime**:
 A globally managed external CLI binary installed from approved sources, verified before activation, and shared by Workspaces.
 _Avoid_: Plugin, dependency, toolchain
