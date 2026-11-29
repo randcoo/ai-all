@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReviewSynthesisInput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_version", "job_id", "head_sha", "repository", "pull_request", "diff", "tasks", "task_findings", "clusters", "source_excerpts", "policy"],
+  "properties": {
+    "contract_version": {"const": 1},
+    "job_id": {"$ref": "#/$defs/identifier"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "repository": {"$ref": "#/$defs/repository"},
+    "pull_request": {"$ref": "#/$defs/pullRequest"},
+    "diff": {"type": "string"},
+    "tasks": {"type": "array", "items": {"$ref": "#/$defs/task"}},
+    "task_findings": {"type": "array", "items": {"$ref": "#/$defs/taskFinding"}},
+    "clusters": {"type": "array", "items": {"$ref": "#/$defs/cluster"}},
+    "source_excerpts": {"type": "array", "items": {"$ref": "#/$defs/excerpt"}},
+    "policy": {"$ref": "#/$defs/policy"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "issueType": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 80},
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["full_name", "base_branch"],
+      "properties": {
+        "full_name": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "base_branch": {"type": "string", "minLength": 1, "maxLength": 255}
+      }
+    },
+    "pullRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "title", "body"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "body": {"type": "string"}
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "required", "status", "summary", "provider_code", "model_profile_id", "model"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "role": {"type": "string", "minLength": 1, "maxLength": 80},
+        "required": {"type": "boolean"},
+        "status": {"enum": ["completed", "failed"]},
+        "summary": {"type": "string"},
+        "provider_code": {"type": "string", "minLength": 1, "maxLength": 80},
+        "model_profile_id": {"$ref": "#/$defs/identifier"},
+        "model": {"type": "string", "minLength": 1, "maxLength": 255}
+      }
+    },
+    "taskFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "task_id", "severity", "issue_type", "title", "path", "line", "side", "body", "suggestion", "fingerprint", "possible_duplicate"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "task_id": {"$ref": "#/$defs/identifier"},
+        "severity": {"enum": ["P0", "P1", "P2", "P3"]},
+        "issue_type": {"$ref": "#/$defs/issueType"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "line": {"type": "integer", "minimum": 1},
+        "side": {"enum": ["LEFT", "RIGHT"]},
+        "body": {"type": "string", "minLength": 1, "maxLength": 10000},
+        "suggestion": {"type": "string", "minLength": 1, "maxLength": 10000},
+        "fingerprint": {"type": "string", "minLength": 1, "maxLength": 128},
+        "possible_duplicate": {"type": "boolean"}
+      }
+    },
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cluster_id", "fingerprint", "task_finding_ids"],
+      "properties": {
+        "cluster_id": {"$ref": "#/$defs/identifier"},
+        "fingerprint": {"type": "string", "minLength": 1, "maxLength": 128},
+        "task_finding_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "excerpt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["excerpt_id", "path", "start_line", "end_line", "content"],
+      "properties": {
+        "excerpt_id": {"$ref": "#/$defs/identifier"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "start_line": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1},
+        "content": {"type": "string"}
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required_task_roles", "enabled_issue_types", "allow_new_findings", "default_language"],
+      "properties": {
+        "required_task_roles": {"type": "array", "items": {"type": "string"}},
+        "enabled_issue_types": {"type": "array", "items": {"type": "string"}},
+        "allow_new_findings": {"type": "boolean"},
+        "default_language": {"const": "en"}
+      }
+    }
+  }
+}

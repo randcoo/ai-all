@@ -17,7 +17,7 @@ class FakeService:
     def add_plan_item(self, plan_id, workspace_id, role, required, order, worker_profile_id, model_profile_id, prompt_version_id=None, skill_version_id=None, request_id=None):
         return {'id': 'item-1', 'plan_id': plan_id, 'role': role}
 
-    def create_job(self, workspace_id, repository_id, pr_number, base_branch, head_sha, plan_id, creator_user_id, diff, mode='standard', custom_prompt=None, source='api', request_id=None):
+    def create_job(self, workspace_id, repository_id, pr_number, base_branch, head_sha, plan_id, creator_user_id, diff, mode='standard', custom_prompt=None, source='api', request_id=None, pr_title='', pr_body=''):
         return {'id': 'job-1', 'workspace_id': workspace_id, 'creator_user_id': creator_user_id, 'status': 'queued'}
 
     def get_job(self, job_id):

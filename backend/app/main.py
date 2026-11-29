@@ -15,8 +15,10 @@ from app.modules.agent_runner.db import (
     requeue_running_jobs,
 )
 from app.modules.agent_runner.polling import start_poller, stop_poller
+from app.modules.agent_runner.final_findings import FinalFindingError
 from app.modules.agent_runner.model_profiles import ModelProfileError
 from app.modules.agent_runner.provider_execution import ProviderExecutionError
+from app.modules.agent_runner.synthesis_service import SynthesisError
 from app.modules.agent_runner.prompt_templates import PromptTemplateError
 from app.modules.agent_runner.review_queue import ReviewQueueError
 from app.modules.agent_runner.skill_bundles import SkillBundleError
@@ -83,6 +85,16 @@ def model_profile_error_handler(_: Request, exc: ModelProfileError) -> JSONRespo
 
 @app.exception_handler(ProviderExecutionError)
 def provider_execution_error_handler(_: Request, exc: ProviderExecutionError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(SynthesisError)
+def synthesis_error_handler(_: Request, exc: SynthesisError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(FinalFindingError)
+def final_finding_error_handler(_: Request, exc: FinalFindingError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 

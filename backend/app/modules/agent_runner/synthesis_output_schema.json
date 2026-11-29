@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReviewSynthesisOutput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_version", "job_id", "head_sha", "summary", "decisions", "final_findings"],
+  "properties": {
+    "contract_version": {"const": 1},
+    "job_id": {"type": "string", "format": "uuid"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 20000},
+    "decisions": {"type": "array", "items": {"$ref": "#/$defs/decision"}},
+    "final_findings": {"type": "array", "items": {"$ref": "#/$defs/finalFinding"}}
+  },
+  "$defs": {
+    "translation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "suggestion"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "body": {"type": "string", "minLength": 1, "maxLength": 10000},
+        "suggestion": {"type": "string", "minLength": 1, "maxLength": 10000}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_finding_id", "decision", "cluster_id", "rationale"],
+      "properties": {
+        "source_finding_id": {"type": "string", "format": "uuid"},
+        "decision": {"enum": ["accepted", "merged", "rewritten", "rejected", "needs_human_review"]},
+        "target_final_id": {"type": "string", "format": "uuid"},
+        "cluster_id": {"type": "string", "format": "uuid"},
+        "rationale": {"type": "string", "minLength": 1, "maxLength": 4000}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"decision": {"const": "rejected"}}},
+          "then": {"not": {"required": ["target_final_id"]}}
+        },
+        {
+          "if": {"properties": {"decision": {"not": {"const": "rejected"}}}},
+          "then": {"required": ["target_final_id"]}
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["excerpt_id", "path", "start_line", "end_line", "explanation"],
+      "properties": {
+        "excerpt_id": {"type": "string", "format": "uuid"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "start_line": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1},
+        "explanation": {"type": "string", "minLength": 1, "maxLength": 4000}
+      }
+    },
+    "finalFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "severity", "issue_type", "title", "path", "line", "side", "body", "suggestion", "confidence", "needs_human_review", "source_type", "evidence", "translations"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "severity": {"enum": ["P0", "P1", "P2", "P3"]},
+        "issue_type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 80},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "line": {"type": "integer", "minimum": 1},
+        "side": {"enum": ["LEFT", "RIGHT"]},
+        "body": {"type": "string", "minLength": 1, "maxLength": 10000},
+        "suggestion": {"type": "string", "minLength": 1, "maxLength": 10000},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "needs_human_review": {"type": "boolean"},
+        "source_type": {"enum": ["task", "synthesis"]},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "translations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["zh", "ko"],
+          "properties": {
+            "zh": {"$ref": "#/$defs/translation"},
+            "ko": {"$ref": "#/$defs/translation"}
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"source_type": {"const": "synthesis"}}},
+          "then": {
+            "properties": {
+              "evidence": {"minItems": 1},
+              "needs_human_review": {"const": true}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

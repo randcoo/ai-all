@@ -24,7 +24,7 @@ EXPECTED_ISSUES = {
     "correctness", "security", "tests", "error_handling", "performance",
     "maintainability", "documentation", "other",
 }
-EXPECTED_REVISION = "0003_version_immutability"
+EXPECTED_REVISION = "0004_review_synthesis_integrity"
 
 
 class BaselineVerificationError(RuntimeError):

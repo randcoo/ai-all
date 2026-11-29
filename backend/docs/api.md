@@ -455,7 +455,7 @@ Base URL：`/api/agent-runner/v1/workspaces/{workspace_id}/skill-bundles`。当�
 - Provider adaptation 只接受封闭枚举，不接受 raw flag、command、URL 或 hook；
 - snapshot 只接受 published version，包含 manifest checksum、source checksum、source URI 和所选 Provider adaptation。
 
-修正迁移 `0003_version_immutability` 让共享不可变触发器同时支持 Prompt 与 Skill Bundle 版本表。
+修正迁移 `0003_version_immutability` 让共享不可变触发器同时支持 Prompt 与 Skill Bundle 版本表；`0004_review_synthesis_integrity` 增加 Final Finding 版本、Synthesis 配置快照、冲突聚簇来源表和单活跃 Run 约束。
 
 ## 16. GitHub App Routing API
 
@@ -541,3 +541,33 @@ Content-Type: application/json
 - 撤销/过期 Credential、无效输出、危险路径和缺失 Provider 配置按永久失败处理；超时与传输失败按 transient 处理。
 - 错误使用 `application/problem+json`，不包含 Secret、完整 Prompt 或原始 Provider stderr。
 - 该接口不会自动发布 GitHub Comment 或 Request changes，仍必须经过人工审核。
+
+## 19. Review Synthesis 与 Final Finding API
+
+Base URL：`/api/agent-runner/v1`。所有路由需要 `X-API-Key`；人工身份来自 `BOOTSTRAP_USER_ID`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/review-jobs/{job_id}/synthesis` | 执行强模型 Synthesis |
+| `GET` | `/review-jobs/{job_id}/synthesis-runs` | 列出 Runs |
+| `GET` | `/synthesis-runs/{run_id}` | 读取 Run、输入/输出哈希与校验结果 |
+| `POST` | `/review-jobs/{job_id}/manual-synthesis` | 失败后启用人工 fallback |
+| `GET` | `/review-jobs/{job_id}/final-findings` | 列出 Final Findings 与来源链 |
+| `POST` | `/review-jobs/{job_id}/final-findings` | manual 模式创建 Final Finding |
+| `GET` | `/final-findings/{finding_id}` | 读取详情与 ETag |
+| `PATCH` | `/final-findings/{finding_id}` | ETag 守卫编辑 |
+| `POST` | `/final-findings/{finding_id}/decision` | approved/rejected/request_changes |
+
+Synthesis 请求：
+
+```json
+{
+  "model_profile_id": "<model-profile-id>",
+  "prompt_version_id": "<published-prompt-version-id>",
+  "repository_path": "/tmp/nexa/review-abc/repo"
+}
+```
+
+仓库必须位于 `WORK_ROOT` 内且 Head SHA 与 Job 一致。编辑与决策请求必须带 `If-Match: "<etag>"`；响应同时返回 `ETag` Header。编辑会重置为 `pending` 并清除旧翻译；批准必须包含完整 `zh` 和 `ko` 翻译。`publishing`/`published` 等 terminal 状态不可编辑。
+
+Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记录配置引用、输入/输出哈希、重试/修复次数、耗时和脱敏错误码，不返回 Credential Secret、完整 Prompt 或原始 Provider stderr。所有接口均不自动发布 GitHub。

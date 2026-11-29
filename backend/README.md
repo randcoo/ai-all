@@ -43,6 +43,7 @@ flowchart LR
 | GitHub CLI | PR 轮询与 GitHub API |
 | Git | 克隆仓库、拉取 PR Head、生成 diff |
 | Qoder CLI | 只读代码 Review |
+| Codex CLI | 可选强模型 Review/Synthesis，必须受信任 permission profile |
 
 ## 目录结构
 
@@ -82,6 +83,10 @@ backend/
 │       │   ├── review_queue_router.py    Review Queue HTTP API
 │       │   ├── provider_execution.py     Credential/Prompt/Home/Heartbeat/适配器
 │       │   ├── provider_execution_router.py Worker 执行 HTTP API
+│       │   ├── synthesis_contracts.py     Synthesis 输入/输出与确定性校验
+│       │   ├── synthesis_service.py       强模型聚合、修复、重试与回滚
+│       │   ├── synthesis_router.py        Synthesis/Final Finding HTTP API
+│       │   ├── final_findings.py          ETag、人工决策与 manual 来源链
 │       │   ├── skill_bundles.py          Manifest、本地源验证、版本与快照
 │       │   ├── skill_bundle_router.py    Skill Bundle HTTP API
 │       │   └── publication.py            人工批准后的发布编排
@@ -199,6 +204,12 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 ### 13. Provider Execution
 
 `POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt 或原始 stderr，也不会绕过人工 GitHub 发布审核。
+
+### 14. Review Synthesis 与 Final Finding
+
+控制台在 required Tasks 完成后构建不可变 Synthesis 输入：PR 元数据、完整 diff、Task/raw Finding、指纹冲突聚簇和固定 Head 的源码 excerpts。强模型按精确 Credential、Model Profile 与 published Prompt 执行，输出经过确定性跨引用校验，允许一次 repair 和三次 transient Provider attempts；Final Findings、source decisions、Run 与 Job 状态在同一事务提交。
+
+失败后保留 raw Findings，并可由人工启用 manual Synthesis。Final Finding API 提供来源链、ETag 编辑、approved/rejected/request_changes 决策和 terminal 保护；任何状态都不会自动调用 GitHub，后续发布仍必须先人工批准。
 
 ## 文档导航
 

@@ -112,6 +112,16 @@ Prompt 明确要求：
 - Finding 与 Task 完成状态在同一事务写入；重复完成由 running/Worker 守卫拒绝。
 - 执行 Audit 只记录 Provider、Model、Attempt、耗时和错误码，不记录 Secret、完整 Prompt 或原始 stderr。
 
+### 4.6 Synthesis 与 Final Finding 边界
+
+- Synthesis 只接受 required Tasks 已完成的 Job；失败 Optional Task 仅保留状态，不伪造 raw Finding。
+- 输入包含完整 backend diff 和固定 Head 的源码 excerpts；仓库路径、Head SHA、逃逸符号链接在 Provider 调用前后都重新校验。
+- Credential 按 Creator/Provider/版本/KEK 元数据精确解析，每次 Provider 与 repair 调用前重新检查撤销和过期状态。
+- 输出必须通过形状与确定性跨引用校验：每个 raw Finding 恰好一个 decision、cluster/source/target/evidence 引用有效、指纹一致、翻译完整、新 Finding 必须带 evidence 且需要人工审核。
+- 无效输出最多修复一次；transient Provider 失败最多三次。任何校验或插入失败都不留下部分 Final Findings 或 source decisions。
+- Manual Synthesis 只把 Job 标记为人工模式，不修改 raw Task Findings，也不把模型输出伪装成已确认结论。
+- Final Finding 编辑/决策要求 `If-Match`；批准必须包含中韩翻译，terminal 状态不可修改，任何置信度或 manual 模式都不能绕过人工发布门禁。
+
 ## 5. 子进程凭据隔离
 
 | 子进程 | 保留 | 移除 |

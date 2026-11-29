@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -770,6 +771,7 @@ review_synthesis_runs = Table(
     Column("credential_owner_user_id", Uuid, ForeignKey("platform.users.id"), nullable=False),
     Column("prompt_version_id", Uuid, ForeignKey("agent_runner.prompt_template_versions.id"), nullable=False),
     Column("contract_version", Integer, nullable=False),
+    json_column("config_snapshot", default=True),
     Column("status", synthesis_status, nullable=False),
     json_column("input_snapshot"),
     json_column("output", nullable=True),
@@ -789,6 +791,12 @@ review_synthesis_runs = Table(
     CheckConstraint("attempt_number > 0", name="attempt_number_positive"),
     CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="run_status_valid"),
     schema="agent_runner",
+)
+Index(
+    "uq_review_synthesis_runs_active_job",
+    review_synthesis_runs.c.job_id,
+    unique=True,
+    postgresql_where=text("status = 'running'"),
 )
 
 review_synthesis_decisions = Table(
@@ -812,6 +820,31 @@ review_synthesis_decisions = Table(
     schema="agent_runner",
 )
 
+review_finding_clusters = Table(
+    "review_finding_clusters", metadata,
+    Column("run_id", Uuid, ForeignKey("agent_runner.review_synthesis_runs.id", ondelete="CASCADE"), primary_key=True),
+    Column("cluster_id", Uuid, primary_key=True),
+    Column("fingerprint", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=utc_now),
+    schema="agent_runner",
+)
+
+review_finding_cluster_sources = Table(
+    "review_finding_cluster_sources", metadata,
+    Column("run_id", Uuid, primary_key=True),
+    Column("cluster_id", Uuid, primary_key=True),
+    Column("task_finding_id", Uuid, ForeignKey("agent_runner.review_task_findings.id", ondelete="CASCADE"), primary_key=True),
+    ForeignKeyConstraint(
+        ["run_id", "cluster_id"],
+        [
+            "agent_runner.review_finding_clusters.run_id",
+            "agent_runner.review_finding_clusters.cluster_id",
+        ],
+        ondelete="CASCADE",
+    ),
+    schema="agent_runner",
+)
+
 finding_sources = Table(
     "finding_sources", metadata,
     Column("finding_id", Uuid, ForeignKey("agent_runner.findings.id", ondelete="CASCADE"), primary_key=True),
@@ -827,6 +860,7 @@ finding_sources = Table(
 
 findings = Table(
     "findings", metadata, primary_key(),
+    Column("version", Integer, nullable=False, server_default="1"),
     Column("job_id", Uuid, ForeignKey("agent_runner.review_jobs.id", ondelete="CASCADE"), nullable=False),
     Column("synthesis_run_id", Uuid, ForeignKey("agent_runner.review_synthesis_runs.id")),
     Column("source_type", Text, nullable=False),

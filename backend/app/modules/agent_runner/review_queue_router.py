@@ -36,6 +36,8 @@ class JobCreate(BaseModel):
     head_sha: str
     plan_id: str
     diff: str
+    pr_title: str = ''
+    pr_body: str = ''
     mode: str = 'standard'
     custom_prompt: str | None = None
     source: str = 'api'
@@ -118,7 +120,7 @@ def create_job(
     return service.create_job(
         workspace_id, payload.repository_id, payload.pr_number, payload.base_branch,
         payload.head_sha, payload.plan_id, _actor(), payload.diff, payload.mode,
-        payload.custom_prompt, payload.source, request_id,
+        payload.custom_prompt, payload.source, request_id, payload.pr_title, payload.pr_body,
     )
 
 

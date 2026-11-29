@@ -182,8 +182,14 @@ def test_execution_snapshots_are_immutable_and_synthesis_is_single_running(migra
         credential_status_snapshot="active", credential_owner_user_id=ids["user"],
         prompt_version_id=ids["prompt_version"], contract_version=1, status="running", input_snapshot={},
     )
+    run_id = uuid4()
     with engine.begin() as connection:
-        connection.execute(insert(domain.review_synthesis_runs).values(id=uuid4(), **synthesis_values))
+        connection.execute(insert(domain.review_synthesis_runs).values(id=run_id, **synthesis_values))
+    with pytest.raises(DBAPIError, match="immutable"):
+        with engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE agent_runner.review_synthesis_runs SET config_snapshot = jsonb_build_object('changed', true) WHERE id = :id"
+            ), {"id": run_id})
     with pytest.raises(IntegrityError):
         with engine.begin() as connection:
             connection.execute(insert(domain.review_synthesis_runs).values(id=uuid4(), **{**synthesis_values, "attempt_number": 2}))
@@ -225,7 +231,7 @@ def test_baseline_verification_detects_schema_drift(migrated_database) -> None:
     with engine.connect() as connection:
         report = verify_baseline(connection)
         assert report["valid"] is True
-        assert report["table_count"] == 45
+        assert report["table_count"] == 47
         connection.commit()
         transaction = connection.begin()
         connection.execute(text("DROP INDEX agent_runner.ix_agent_task_finding_fingerprint"))

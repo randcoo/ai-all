@@ -107,6 +107,22 @@ def test_plan_job_and_task_snapshots_are_immutable(migrated_database) -> None:
     engine.dispose()
 
 
+def test_job_snapshot_includes_pr_title_and_body(migrated_database) -> None:
+    engine = create_engine(migrated_database)
+    service = ReviewQueueService(engine)
+    ids = _setup(engine, service)
+    job = service.create_job(
+        ids['workspace'], ids['repository'], 7, 'main', 'a' * 40, ids['plan'], ids['user'],
+        diff='diff --git a/a.py b/a.py\n+print(1)',
+        pr_title='Fix zero divisor', pr_body='Handle divisor == 0.',
+    )
+    snapshot = service.get_job(job['id'])['request_snapshot']
+    assert snapshot['pull_request'] == 7
+    assert snapshot['title'] == 'Fix zero divisor'
+    assert snapshot['body'] == 'Handle divisor == 0.'
+    engine.dispose()
+
+
 def test_concurrent_claims_heartbeat_recovery_and_retry(migrated_database) -> None:
     engine = create_engine(migrated_database)
     service = ReviewQueueService(engine)

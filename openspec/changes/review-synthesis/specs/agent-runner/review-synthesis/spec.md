@@ -8,7 +8,7 @@ Defines how Nexa aggregates raw Review Task outputs into validated, traceable Fi
 
 ### Requirement: Eligible immutable Synthesis input
 
-The system SHALL build Synthesis input only for a Review Job whose required Tasks are completed. The input SHALL pin Job ID, Head SHA, repository, PR metadata, complete diff, Task metadata, raw Task Findings, deterministic fingerprint clusters, source excerpts, and policy, and SHALL be serialized canonically with a SHA-256 `input_hash`.
+The system SHALL build Synthesis input only for a Review Job whose required Tasks are completed and whose remaining Tasks are terminal. The input SHALL pin Job ID, Head SHA, repository, PR metadata, complete diff, Task metadata, raw Task Findings, deterministic fingerprint clusters, source excerpts, and policy, and SHALL be serialized canonically with a SHA-256 `input_hash`.
 
 #### Scenario: Optional Task failed
 
@@ -33,12 +33,17 @@ The system SHALL pin the selected Workspace Model Profile, published Prompt Temp
 
 ### Requirement: Pinned repository evidence
 
-The system SHALL accept only a prepared repository under `WORK_ROOT`, verify its Head SHA matches the Job, reject escaping symlinks, and build source excerpts only from repository files at that Head. The complete diff SHALL remain in the input even when excerpts are present.
+The system SHALL accept only a prepared repository under `WORK_ROOT`, verify its Head SHA matches the Job, require a clean worktree, reject escaping symlinks, and build source excerpts only from Git blobs at that Head. The complete diff SHALL remain in the input even when excerpts are present.
 
 #### Scenario: Repository Head mismatch
 
 - **WHEN** the prepared repository Head differs from the Review Job Head SHA
 - **THEN** Synthesis fails before Provider invocation
+
+#### Scenario: Dirty repository worktree
+
+- **WHEN** the prepared repository has tracked or untracked changes at the matching Head
+- **THEN** Synthesis fails before Provider invocation and no Run is created
 
 ### Requirement: Isolated strong Provider execution
 
