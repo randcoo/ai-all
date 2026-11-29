@@ -20,3 +20,4 @@
 - Documentation link/fence/Secret check: 150 tracked/new Markdown files passed after archive.
 - Review hardening covered camelCase/header/environment/cookie/database-URL redaction, non-string cursor IDs, formula prefixes, auth problem details, equal-timestamp cursor ties, Runtime-role export, cap enforcement, and explicit `0004→0005` roll-forward.
 - Archived as `2026-11-29-audit-event-query-retention`; all 15 canonical specs passed strict validation.
+- Implementation committed as `2d1ab8a` and pushed to `origin/main`; delivery task closed in the follow-up commit.

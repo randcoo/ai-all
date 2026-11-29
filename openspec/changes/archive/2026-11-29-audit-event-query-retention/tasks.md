@@ -17,7 +17,7 @@
 - [x] 3.1 Add PostgreSQL tests for query ordering/filters/cursors, redaction, export/download, purge boundaries, role separation, and rollback.
 - [x] 3.2 Add API tests for authentication, 202 export semantics, invalid cursors, missing resources, and 503 Retention unavailable.
 - [x] 3.3 Document investigation/export/purge operations and record no-Secret examples in backend docs.
-- [ ] 3.4 Run backend/PostgreSQL regression, schema verifier, OpenSpec strict, documentation link/fence/Secret checks, archive, commit, and push `origin/main`.
+- [x] 3.4 Run backend/PostgreSQL regression, schema verifier, OpenSpec strict, documentation link/fence/Secret checks, archive, commit, and push `origin/main`.
 
 ## Workflow follow-up
 
