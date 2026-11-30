@@ -15,7 +15,7 @@
 
 - [x] 3.1 Add PostgreSQL Provider test proving the selected Skill is installed during execution and removed afterward.
 - [x] 3.2 Update backend API/configuration/security documentation and test inventory.
-- [ ] 3.3 Run backend/PostgreSQL regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
+- [x] 3.3 Run backend/PostgreSQL regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
 
 ## Follow-up
 
