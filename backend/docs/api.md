@@ -558,7 +558,7 @@ Content-Type: application/json
 
 仓库路径必须真实存在并解析在 `WORK_ROOT` 内；逃逸符号链接会在 Provider 调用前拒绝。执行模块按 Task 快照解析精确 Credential 版本、渲染 Prompt、创建 `0700` Temporary Provider Home、物化已校验的原生 Skill、维持 Lease heartbeat、校验结构化输出，并在同一事务内保存 raw Findings 与 Task 完成状态。
 
-- Skill 写入 Temporary Home 的 `skills/{name}/SKILL.md`，Qoder/Codex 自动 Skill 使用同一布局；Nexa 生成最小 frontmatter，Qoder explicit Skill 设置 `disable-model-invocation`。当前 Codex prompt discovery 仍会列出 explicit entry，因此 Codex explicit Skill 暂不物化到自动发现目录，等待独立显式调用通道。不复制脚本、辅助文件、MCP、hook 或命令。
+- Skill 写入 Temporary Home 的 `skills/{name}/SKILL.md`，Qoder/Codex 自动 Skill 使用同一布局；Nexa 生成最小 frontmatter，Qoder explicit Skill 设置 `disable-model-invocation`，Codex explicit Skill 同时生成 `agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`。不复制脚本、辅助文件、MCP、hook 或命令。
 - 旧 Task 缺少 `skill_entries` 返回 `execution.skill_snapshot_incomplete`；manifest/adaptation/path/内容 checksum 被篡改返回 `execution.skill_snapshot_invalid`，Provider 不启动。
 
 - Qoder 使用固定 Read/Grep/Glob 参数与受信任路径 hook；Codex 必须配置 `CODEX_PERMISSION_PROFILE_PATH`，否则失败关闭。

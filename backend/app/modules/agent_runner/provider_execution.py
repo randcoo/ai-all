@@ -439,11 +439,10 @@ class ProviderExecutionService:
             "error_code": code,
         }
         if isinstance(skill, dict):
+            entries = skill.get("skill_entries")
             metadata.update(
-                skill_key=skill.get("key"),
-                skill_version=skill.get("version"),
-                skill_checksum=skill.get("checksum"),
-                skill_entry_count=len(skill.get("skill_entries") or []),
+                skill_version_id=task.get("skill_version_id"),
+                skill_entry_count=len(entries) if isinstance(entries, list) else 0,
             )
         with engine.begin() as connection:
             connection.execute(

@@ -153,7 +153,7 @@ def test_execution_materializes_snapshotted_skill_and_cleans_home(migrated_datab
         audit = connection.execute(text(
             "SELECT metadata::text FROM platform.audit_events WHERE action = 'provider_execution.succeeded' AND target_id = :id"
         ), {'id': task['id']}).scalar_one()
-    assert 'read-only-review' in audit and 'correctness-review' not in audit
+    assert task['skill_version_id'] in audit and 'correctness-review' not in audit
     assert 'Read only.' not in audit
     engine.dispose()
 
@@ -161,6 +161,7 @@ def test_execution_materializes_snapshotted_skill_and_cleans_home(migrated_datab
 @pytest.mark.parametrize("mutation,code", [
     ("incomplete", "execution.skill_snapshot_incomplete"),
     ("tampered", "execution.skill_snapshot_invalid"),
+    ("malformed", "execution.skill_snapshot_invalid"),
 ])
 def test_invalid_skill_snapshot_fails_before_provider_call(migrated_database, tmp_path: Path, mutation, code) -> None:
     engine = create_engine(migrated_database)
@@ -175,6 +176,8 @@ def test_invalid_skill_snapshot_fails_before_provider_call(migrated_database, tm
         if task_id == task['id']:
             if mutation == 'incomplete':
                 current['skill_snapshot'].pop('skill_entries')
+            elif mutation == 'malformed':
+                current['skill_snapshot']['skill_entries'] = 42
             else:
                 current['skill_snapshot']['skill_entries'][0]['content'] = 'tampered\n'
         return current

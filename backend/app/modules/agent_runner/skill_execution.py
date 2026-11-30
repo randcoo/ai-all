@@ -1,9 +1,10 @@
 import hashlib
 import os
 from pathlib import Path
+import stat
 from typing import Any
 
-from app.modules.agent_runner.skill_bundles import SkillBundleError, canonical_checksum, validate_manifest, verify_local_source
+from app.modules.agent_runner.skill_bundles import SkillBundleError, canonical_checksum, validate_manifest
 
 
 MAX_SKILL_ENTRY_BYTES = 64 * 1024
@@ -21,6 +22,79 @@ def _source_checksum(row: dict[str, Any]) -> str:
     return source_ref
 
 
+def _open_source(root: Path, source: Path) -> int:
+    root = Path(os.path.abspath(root))
+    source = Path(os.path.abspath(source))
+    try:
+        parts = source.relative_to(root).parts
+    except ValueError as exc:
+        raise SkillBundleError(400, "skill_bundle.source_outside_root", "Source must be inside the configured root") from exc
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    root_fd = os.open(root, directory_flags)
+    current = root_fd
+    try:
+        for part in parts:
+            if part in {"", ".", ".."}:
+                raise SkillBundleError(400, "skill_bundle.source_outside_root", "Source path is unsafe")
+            child = os.open(part, directory_flags, dir_fd=current)
+            if current != root_fd:
+                os.close(current)
+            current = child
+        if current != root_fd:
+            os.close(root_fd)
+        return current
+    except Exception:
+        if current != root_fd:
+            os.close(current)
+        os.close(root_fd)
+        raise
+
+
+def _source_files(source_fd: int, exclude_git_metadata: bool) -> list[tuple[str, ...]]:
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    files: list[tuple[str, ...]] = []
+
+    def walk(descriptor: int, prefix: tuple[str, ...]) -> None:
+        with os.scandir(descriptor) as iterator:
+            entries = sorted(iterator, key=lambda entry: entry.name)
+        for entry in entries:
+            relative = (*prefix, entry.name)
+            if entry.is_symlink():
+                raise SkillBundleError(400, "skill_bundle.symlink_forbidden", "Skill Bundle sources cannot contain symlinks")
+            if entry.is_dir(follow_symlinks=False):
+                if exclude_git_metadata and not prefix and entry.name == ".git":
+                    continue
+                child = os.open(entry.name, directory_flags, dir_fd=descriptor)
+                try:
+                    walk(child, relative)
+                finally:
+                    os.close(child)
+            elif entry.is_file(follow_symlinks=False):
+                files.append(relative)
+            else:
+                raise SkillBundleError(400, "skill_bundle.source_invalid", "Skill Bundle sources must contain regular files")
+
+    walk(source_fd, ())
+    return sorted(files, key=lambda parts: "/".join(parts))
+
+
+def _open_source_file(source_fd: int, parts: tuple[str, ...]) -> int:
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    current = os.dup(source_fd)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, directory_flags, dir_fd=current)
+            os.close(current)
+            current = child
+        descriptor = os.open(parts[-1], os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=current)
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            os.close(descriptor)
+            raise SkillBundleError(400, "skill_bundle.source_invalid", "Skill source entry is not a regular file")
+        return descriptor
+    finally:
+        os.close(current)
+
+
 def capture_skill_snapshot(row: dict[str, Any], provider_code: str, root: Path) -> dict[str, Any]:
     manifest = validate_manifest(
         row["manifest"], expected_key=row["manifest"]["key"], expected_version=row["version"],
@@ -29,49 +103,79 @@ def capture_skill_snapshot(row: dict[str, Any], provider_code: str, root: Path) 
     adaptation = manifest["provider_adaptations"].get(provider_code)
     if adaptation is None or provider_code not in manifest["compatibility"]["providers"]:
         raise SkillBundleError(400, "skill_bundle.provider_unsupported", "Provider is not supported by this Skill Bundle")
-    source = Path(row["source_uri"])
-    verification = verify_local_source(
-        root, source, manifest, exclude_git_metadata=row["source_type"] == "git",
-    )
-    if verification["source_checksum"] != _source_checksum(row):
-        raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed after publication")
-
-    entries = []
+    expected_checksum = _source_checksum(row)
+    declared = {skill["entry"]: skill for skill in manifest["skills"]}
     names = set()
-    total_bytes = 0
     for skill in manifest["skills"]:
         if len(skill["name"]) > 64 or skill["name"] in names:
             raise SkillBundleError(400, "skill_bundle.skills_invalid", "Skill names must be unique and at most 64 characters")
         names.add(skill["name"])
-        path = source / skill["entry"]
+
+    try:
+        source_fd = _open_source(root, Path(row["source_uri"]))
+    except SkillBundleError:
+        raise
+    except OSError as exc:
+        raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed or is unavailable") from exc
+    try:
         try:
-            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-            with os.fdopen(descriptor, "rb") as stream:
-                data = stream.read(MAX_SKILL_ENTRY_BYTES + 1)
+            files = _source_files(source_fd, row["source_type"] == "git")
+        except SkillBundleError:
+            raise
         except OSError as exc:
-            raise SkillBundleError(400, "skill_bundle.entry_missing", "Skill entry is missing or unsafe") from exc
-        if len(data) > MAX_SKILL_ENTRY_BYTES:
-            raise SkillBundleError(400, "skill_bundle.entry_too_large", "Skill entry exceeds 64 KiB")
+            raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed while it was inspected") from exc
+        file_paths = {"/".join(parts): parts for parts in files}
+        missing = set(declared) - set(file_paths)
+        if missing:
+            raise SkillBundleError(400, "skill_bundle.entry_missing", "Skill entry is missing or unsafe")
+        digest = hashlib.sha256()
+        captured: dict[str, bytes] = {}
+        total_bytes = 0
+        for relative, parts in sorted(file_paths.items()):
+            try:
+                descriptor = _open_source_file(source_fd, parts)
+            except SkillBundleError:
+                raise
+            except OSError as exc:
+                raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed while it was read") from exc
+            try:
+                digest.update(relative.encode())
+                digest.update(b"\0")
+                content = bytearray() if relative in declared else None
+                while chunk := os.read(descriptor, 1024 * 1024):
+                    digest.update(chunk)
+                    if content is not None:
+                        content.extend(chunk)
+                        if len(content) > MAX_SKILL_ENTRY_BYTES:
+                            raise SkillBundleError(400, "skill_bundle.entry_too_large", "Skill entry exceeds 64 KiB")
+                digest.update(b"\0")
+                if content is not None:
+                    total_bytes += len(content)
+                    if total_bytes > MAX_SKILL_ENTRIES_BYTES:
+                        raise SkillBundleError(400, "skill_bundle.entry_too_large", "Skill entries exceed 1 MiB in total")
+                    captured[relative] = bytes(content)
+            finally:
+                os.close(descriptor)
+    finally:
+        os.close(source_fd)
+
+    checksum = "sha256:" + digest.hexdigest()
+    if checksum != expected_checksum:
+        raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed after publication")
+    entries = []
+    for skill in manifest["skills"]:
+        data = captured[skill["entry"]]
         if b"\0" in data:
             raise SkillBundleError(400, "skill_bundle.entry_not_text", "Skill entry must be UTF-8 text without NUL")
         try:
             content = data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise SkillBundleError(400, "skill_bundle.entry_not_text", "Skill entry must be UTF-8 text") from exc
-        total_bytes += len(data)
-        if total_bytes > MAX_SKILL_ENTRIES_BYTES:
-            raise SkillBundleError(400, "skill_bundle.entry_too_large", "Skill entries exceed 1 MiB in total")
         entries.append({
             "name": skill["name"], "entry": skill["entry"], "invocation": skill["invocation"],
             "content": content,
             "content_checksum": "sha256:" + hashlib.sha256(data).hexdigest(),
         })
-
-    verified_again = verify_local_source(
-        root, source, manifest, exclude_git_metadata=row["source_type"] == "git",
-    )
-    if verified_again["source_checksum"] != verification["source_checksum"]:
-        raise SkillBundleError(409, "skill_bundle.source_changed", "Skill source changed while it was captured")
     return {
         "skill_version_id": str(row["id"]), "key": manifest["key"], "version": row["version"],
         "checksum": row["checksum"], "source_ref": row["source_ref"], "manifest": manifest,
@@ -113,7 +217,7 @@ def materialize_skill_snapshot(snapshot: dict[str, Any], provider_home: Path, pr
         if not isinstance(entry, dict) or set(entry) != {"name", "entry", "invocation", "content", "content_checksum"}:
             raise invalid("Skill entry fields are invalid")
         name = entry["name"]
-        if name not in expected or name in seen:
+        if not isinstance(name, str) or name not in expected or name in seen:
             raise invalid("Skill entry names are invalid or duplicated")
         seen.add(name)
         skill = expected[name]
@@ -146,8 +250,6 @@ def materialize_skill_snapshot(snapshot: dict[str, Any], provider_home: Path, pr
     skills_root.mkdir(mode=0o700, exist_ok=True)
     automatic = []
     for entry in entries:
-        if provider_code == "codex" and entry["invocation"] == "explicit":
-            continue
         directory = skills_root / entry["name"]
         if directory.is_symlink():
             raise invalid("Skill destination is unsafe")
@@ -163,6 +265,13 @@ def materialize_skill_snapshot(snapshot: dict[str, Any], provider_home: Path, pr
         descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
             stream.write(content)
+        if provider_code == "codex" and entry["invocation"] == "explicit":
+            agents = directory / "agents"
+            agents.mkdir(mode=0o700, exist_ok=True)
+            policy = agents / "openai.yaml"
+            descriptor = os.open(policy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+                stream.write("policy:\n  allow_implicit_invocation: false\n")
         if entry["invocation"] == "automatic":
             automatic.append(entry["name"])
     return automatic

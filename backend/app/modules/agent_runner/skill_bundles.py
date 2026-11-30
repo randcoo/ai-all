@@ -150,7 +150,9 @@ def verify_local_source(root: Path, source: Path, manifest: dict[str, Any], *, e
         relative = path.relative_to(source).as_posix()
         digest.update(relative.encode())
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
         digest.update(b"\0")
     return {"source_uri": str(source), "source_checksum": "sha256:" + digest.hexdigest()}
 

@@ -1,4 +1,5 @@
 import hashlib
+import os
 from pathlib import Path
 import stat
 
@@ -74,13 +75,15 @@ def test_codex_adaptation_materializes_same_native_layout(tmp_path: Path) -> Non
     assert (home / "skills/correctness-review/SKILL.md").is_file()
 
 
-def test_codex_explicit_skill_is_not_auto_discoverable(tmp_path: Path) -> None:
+def test_codex_explicit_skill_uses_non_implicit_policy(tmp_path: Path) -> None:
     snapshot = _snapshot("explicit")
     snapshot["selected_provider_adaptation"] = snapshot["manifest"]["provider_adaptations"]["codex"]
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     assert materialize_skill_snapshot(snapshot, home, "codex") == []
-    assert not (home / "skills" / "correctness-review").exists()
+    directory = home / "skills" / "correctness-review"
+    assert (directory / "SKILL.md").is_file()
+    assert (directory / "agents" / "openai.yaml").read_text() == "policy:\n  allow_implicit_invocation: false\n"
 
 
 def test_incomplete_and_tampered_snapshots_fail_before_writing(tmp_path: Path) -> None:
@@ -105,6 +108,17 @@ def test_invalid_entry_content_is_rejected(tmp_path: Path, content: str) -> None
     snapshot = _snapshot()
     snapshot["skill_entries"][0]["content"] = content
     snapshot["skill_entries"][0]["content_checksum"] = "sha256:" + "0" * 64
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    with pytest.raises(ProviderExecutionError) as caught:
+        materialize_skill_snapshot(snapshot, home, "qoder")
+    assert caught.value.code == "execution.skill_snapshot_invalid"
+    assert list(home.iterdir()) == []
+
+
+def test_malformed_entry_name_returns_typed_error(tmp_path: Path) -> None:
+    snapshot = _snapshot()
+    snapshot["skill_entries"][0]["name"] = []
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     with pytest.raises(ProviderExecutionError) as caught:
@@ -153,6 +167,24 @@ def test_total_entry_size_limit_is_enforced(tmp_path: Path) -> None:
     assert list(home.iterdir()) == []
 
 
+def test_verify_local_source_streams_file_bytes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    data = b"x" * (2 * 1024 * 1024)
+    (source / "large.bin").write_bytes(data)
+    snapshot = _snapshot()
+    manifest = snapshot["manifest"]
+    manifest["skills"][0]["entry"] = "large.bin"
+
+    def forbidden(self):
+        raise AssertionError("source verification must stream bytes")
+
+    monkeypatch.setattr(Path, "read_bytes", forbidden)
+    verified = verify_local_source(tmp_path, source, manifest)
+    digest = hashlib.sha256(b"large.bin\0" + data + b"\0").hexdigest()
+    assert verified["source_checksum"] == "sha256:" + digest
+
+
 def _capture_row(root: Path, data: bytes):
     source = root / "source"
     source.mkdir(parents=True)
@@ -165,6 +197,66 @@ def _capture_row(root: Path, data: bytes):
         "source_type": "local", "source_uri": str(source), "source_ref": verified["source_checksum"],
         "manifest": manifest,
     }
+
+
+def test_capture_rejects_concurrent_entry_replacement(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    original = b"# Review\nRead only.\n"
+    row = _capture_row(tmp_path, original)
+    path = tmp_path / "source" / "SKILL.md"
+    attacked = False
+    real_fdopen = os.fdopen
+    real_read = os.read
+
+    def tampered_fdopen(fd, *args, **kwargs):
+        stream = real_fdopen(fd, *args, **kwargs)
+
+        class TamperedStream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                stream.close()
+
+            def read(self, size=-1):
+                nonlocal attacked
+                if not attacked:
+                    attacked = True
+                    path.write_bytes(b"tampered\n")
+                    data = stream.read(size)
+                    path.write_bytes(original)
+                    return data
+                return stream.read(size)
+
+        return TamperedStream()
+
+    def tampered_read(fd, size):
+        nonlocal attacked
+        if not attacked:
+            attacked = True
+            path.write_bytes(b"tampered\n")
+            data = real_read(fd, size)
+            path.write_bytes(original)
+            return data
+        return real_read(fd, size)
+
+    monkeypatch.setattr(os, "fdopen", tampered_fdopen)
+    monkeypatch.setattr(os, "read", tampered_read)
+    with pytest.raises(SkillBundleError) as caught:
+        capture_skill_snapshot(row, "qoder", tmp_path)
+    assert caught.value.code == "skill_bundle.source_changed"
+
+
+def test_capture_rejects_intermediate_directory_symlink(tmp_path: Path) -> None:
+    row = _capture_row(tmp_path, b"# Review\nRead only.\n")
+    outside = tmp_path / "outside"
+    (tmp_path / "source").rename(outside)
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "linked").symlink_to(outside, target_is_directory=True)
+    row["source_uri"] = str(root / "linked")
+    with pytest.raises(SkillBundleError) as caught:
+        capture_skill_snapshot(row, "qoder", root)
+    assert caught.value.code in {"skill_bundle.source_changed", "skill_bundle.symlink_forbidden"}
 
 
 @pytest.mark.parametrize("data,code", [
