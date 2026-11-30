@@ -18,7 +18,11 @@ from app.modules.agent_runner.synthesis_service import ReviewSynthesisService, S
 from app.modules.agent_runner.final_findings import FinalFindingError, FinalFindingService
 from app.modules.provider_credentials.kek import LocalKekProvider
 from app.modules.provider_credentials.service import CredentialService
+from app.modules.settings.service import SettingsService
 from test_review_queue import _create_job, _setup
+
+
+pytestmark = pytest.mark.usefixtures("enable_execution_gates")
 
 
 class AcceptingValidator:
@@ -184,6 +188,24 @@ def _setup_synthesis(engine, tmp_path: Path, adapter):
     return service, queue, credentials, ids, job, worker, repository, finding_id, final_id
 
 
+def _disable_synthesis(engine, workspace_id):
+    settings = SettingsService(engine)
+    state = settings.resolve_flag("agent_runner.synthesis.enabled", workspace_id, "owner")
+    settings.set_flag(
+        "workspace", workspace_id, "agent_runner.synthesis.enabled", False,
+        "disable synthesis", state["etag"], "owner",
+    )
+
+
+def _disable_master(engine):
+    settings = SettingsService(engine)
+    state = settings.resolve_setting("platform.feature.agent_runner.enabled", None, "owner")
+    settings.update_setting(
+        "global", None, "platform.feature.agent_runner.enabled", False,
+        state["etag"], "owner",
+    )
+
+
 def test_revoked_credential_fails_before_run_creation(migrated_database, tmp_path: Path) -> None:
     engine = _engine(migrated_database)
     adapter = FakeAdapter({})
@@ -194,6 +216,26 @@ def test_revoked_credential_fails_before_run_creation(migrated_database, tmp_pat
     assert caught.value.code == 'synthesis.credential_missing'
     assert adapter.calls == 0
     assert service.list_runs(job['id']) == []
+    engine.dispose()
+
+
+@pytest.mark.parametrize("disabled,code", [
+    ("synthesis", "feature_flag.synthesis_disabled"),
+    ("master", "feature_flag.module_disabled"),
+])
+def test_disabled_gate_prevents_synthesis_run(migrated_database, tmp_path: Path, disabled, code) -> None:
+    engine = _engine(migrated_database)
+    adapter = FakeAdapter({})
+    service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
+    if disabled == "synthesis":
+        _disable_synthesis(engine, job["workspace_id"])
+    else:
+        _disable_master(engine)
+    with pytest.raises(SynthesisError) as caught:
+        service.synthesize(job["id"], ids["model"], ids["prompt_version"], repository)
+    assert caught.value.code == code
+    assert adapter.calls == 0
+    assert service.list_runs(job["id"]) == []
     engine.dispose()
 
 
@@ -214,9 +256,14 @@ def test_invalid_output_is_repaired_once_without_partial_findings(migrated_datab
     with engine.connect() as connection:
         assert connection.execute(text('SELECT count(*) FROM agent_runner.findings')).scalar() == 0
         assert connection.execute(text('SELECT count(*) FROM agent_runner.review_synthesis_decisions')).scalar() == 0
+    _disable_synthesis(engine, job['workspace_id'])
     manual = service.enable_manual_fallback(job['id'], ids['user'])
     assert manual['manual_synthesis'] is True
     assert manual['synthesis_status'] == 'manual'
+    _disable_master(engine)
+    with pytest.raises(SynthesisError) as gated:
+        service.enable_manual_fallback(job['id'], ids['user'])
+    assert gated.value.code == 'feature_flag.module_disabled'
     with engine.connect() as connection:
         assert connection.execute(text('SELECT count(*) FROM agent_runner.review_task_findings')).scalar() == 1
     engine.dispose()

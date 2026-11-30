@@ -11,6 +11,9 @@ from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueS
 from app.modules.agent_runner.skill_bundles import SkillBundleService
 
 
+pytestmark = pytest.mark.usefixtures("enable_execution_gates")
+
+
 @pytest.fixture(autouse=True)
 def clean_queue_state(migrated_database):
     engine = create_engine(migrated_database)

@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db import schema as domain
+from app.modules.agent_runner.feature_gates import FeatureGateError, FeatureGateService
 from app.modules.agent_runner.skill_bundles import SkillBundleError
 from app.modules.agent_runner.skill_execution import capture_skill_snapshot
 
@@ -51,6 +52,7 @@ class ReviewQueueService:
     def __init__(self, engine: Engine, skill_root: Path | None = None) -> None:
         self.engine = engine
         self.skill_root = Path(skill_root or os.getenv("NEXA_SKILL_BUNDLE_ROOT", "/data/skill-bundles"))
+        self.gates = FeatureGateService(engine)
 
     def _now(self) -> datetime:
         return datetime.now(timezone.utc)
@@ -141,6 +143,11 @@ class ReviewQueueService:
             raise ReviewQueueError(400, 'review_job.request_invalid', 'PR number or Head SHA is invalid')
         if not isinstance(diff, str):
             raise ReviewQueueError(400, 'review_job.request_invalid', 'diff must be a string')
+        try:
+            self.gates.require_review(workspace_id)
+            gate_snapshot = self.gates.review_snapshot(workspace_id)
+        except FeatureGateError as exc:
+            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
         job_id = uuid4()
         now = self._now()
         try:
@@ -228,7 +235,7 @@ class ReviewQueueService:
                     mode=mode, custom_prompt=custom_prompt, source=source, status='queued',
                     review_status='awaiting_review', synthesis_status='not_started', manual_synthesis=False,
                     request_snapshot={'repository': repository['full_name'], 'pull_request': pr_number, 'title': pr_title, 'body': pr_body, 'diff': diff},
-                    config_snapshot={'plan_id': plan_id, 'creator_user_id': creator_user_id},
+                    config_snapshot={'plan_id': plan_id, 'creator_user_id': creator_user_id, 'execution_gates': gate_snapshot},
                     queued_at=now, created_at=now, updated_at=now,
                 ))
                 connection.execute(insert(domain.review_tasks), task_rows)
@@ -351,19 +358,28 @@ class ReviewQueueService:
         now = self._now()
         task_id = None
         try:
+            allowed_workspaces = self.gates.claimable_workspace_ids()
+        except FeatureGateError as exc:
+            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
+        if not allowed_workspaces:
+            return None
+        try:
             with self.engine.begin() as connection:
                 worker = connection.execute(select(domain.worker_instances).where(
                     domain.worker_instances.c.id == worker_id,
                 ).with_for_update()).mappings().first()
                 if worker is None or worker['status'] not in {'online', 'busy'} or worker['current_task_id'] is not None:
                     return None
-                task = connection.execute(select(domain.review_tasks).where(
+                task = connection.execute(select(domain.review_tasks).join(
+                    domain.review_jobs, domain.review_jobs.c.id == domain.review_tasks.c.job_id,
+                ).where(
                     domain.review_tasks.c.status == 'queued',
+                    domain.review_jobs.c.workspace_id.in_(allowed_workspaces),
                     or_(domain.review_tasks.c.next_attempt_at.is_(None), domain.review_tasks.c.next_attempt_at <= now),
                 ).order_by(
                     domain.review_tasks.c.required.desc(), domain.review_tasks.c.order,
                     domain.review_tasks.c.next_attempt_at.asc().nullsfirst(), domain.review_tasks.c.queued_at, domain.review_tasks.c.id,
-                ).with_for_update(skip_locked=True).limit(1)).mappings().first()
+                ).with_for_update(of=domain.review_tasks, skip_locked=True).limit(1)).mappings().first()
                 if task is None:
                     return None
                 task_id = task['id']

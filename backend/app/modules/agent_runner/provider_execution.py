@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import COMMAND_TIMEOUT_SECONDS
 from app.db import schema as domain
+from app.modules.agent_runner.feature_gates import FeatureGateError, FeatureGateService
 from app.modules.agent_runner.prompt_templates import PromptTemplateError, render_prompt
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.provider_credentials.isolation import temporary_provider_home
@@ -266,6 +267,7 @@ class ProviderExecutionService:
         if heartbeat_seconds <= 0:
             raise ValueError("heartbeat_seconds must be positive")
         self.queue = queue
+        self.gates = FeatureGateService(queue.engine)
         self.credentials = credentials
         self.adapters = adapters
         self.work_root = Path(work_root).resolve()
@@ -493,6 +495,10 @@ class ProviderExecutionService:
         job = self.queue.get_job(task["job_id"])
         task["workspace_id"] = job["workspace_id"]
         try:
+            try:
+                self.gates.require_review(task["workspace_id"])
+            except FeatureGateError as exc:
+                raise ProviderExecutionError(exc.status, exc.code, exc.detail) from exc
             repository = self._validate_repository(repository_path)
             try:
                 credential = self.credentials.resolve(

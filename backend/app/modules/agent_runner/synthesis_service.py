@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db import schema as domain
+from app.modules.agent_runner.feature_gates import FeatureGateError, FeatureGateService
 from app.modules.agent_runner.prompt_templates import PromptTemplateError, render_prompt
 from app.modules.provider_credentials.errors import CredentialError
 from app.modules.provider_credentials.isolation import temporary_provider_home
@@ -93,6 +94,7 @@ def _diff_locations(diff: str) -> list[tuple[str, int]]:
 class ReviewSynthesisService:
     def __init__(self, queue: Any, credentials: Any, adapters: dict[str, Any], work_root: Path) -> None:
         self.queue = queue
+        self.gates = FeatureGateService(queue.engine)
         self.credentials = credentials
         self.adapters = adapters
         self.engine: Engine = queue.engine
@@ -649,6 +651,18 @@ class ReviewSynthesisService:
                 "error_code": code,
             })
 
+    def _require_synthesis_gate(self, job_id: str) -> None:
+        with self.engine.connect() as connection:
+            workspace_id = connection.execute(
+                select(domain.review_jobs.c.workspace_id).where(domain.review_jobs.c.id == job_id)
+            ).scalar_one_or_none()
+        if workspace_id is None:
+            raise SynthesisError(404, "synthesis.job_not_found", "Review Job not found")
+        try:
+            self.gates.require_synthesis(str(workspace_id))
+        except FeatureGateError as exc:
+            raise SynthesisError(exc.status, exc.code, exc.detail) from exc
+
     def synthesize(
         self,
         job_id: str,
@@ -656,6 +670,7 @@ class ReviewSynthesisService:
         prompt_version_id: str,
         repository_path: Path,
     ) -> dict[str, Any]:
+        self._require_synthesis_gate(job_id)
         started = time.monotonic()
         created = self._create_run(job_id, model_profile_id, prompt_version_id, repository_path)
         run_id = created["id"]
@@ -732,6 +747,10 @@ class ReviewSynthesisService:
         return data
 
     def enable_manual_fallback(self, job_id: str, actor: str) -> dict[str, Any]:
+        try:
+            self.gates.require_module()
+        except FeatureGateError as exc:
+            raise SynthesisError(exc.status, exc.code, exc.detail) from exc
         now = self._now()
         try:
             with self.engine.begin() as connection:

@@ -57,6 +57,24 @@ def migrated_database():
     admin.dispose()
 
 
+@pytest.fixture
+def enable_execution_gates(migrated_database):
+    from app.modules.settings.service import SettingsService
+
+    engine = create_engine(migrated_database)
+    settings = SettingsService(engine)
+    master = settings.resolve_setting("platform.feature.agent_runner.enabled", None, "owner")
+    settings.update_setting(
+        "global", None, "platform.feature.agent_runner.enabled", True,
+        master["etag"], "owner",
+    )
+    for code in ("agent_runner.review.enabled", "agent_runner.synthesis.enabled"):
+        state = settings.resolve_flag(code, None, "owner")
+        settings.set_flag("global", None, code, True, "execution test", state["etag"], "owner")
+    yield
+    engine.dispose()
+
+
 @pytest.fixture(autouse=True)
 def clean_configuration_state(migrated_database):
     engine = create_engine(migrated_database)

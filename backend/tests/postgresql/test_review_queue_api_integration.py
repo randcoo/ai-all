@@ -10,9 +10,12 @@ import app.core.security as security
 import app.modules.agent_runner.review_queue_router as queue_router
 from app.db import schema as domain
 from app.modules.agent_runner.review_queue import ReviewQueueService
+from app.modules.settings.service import SettingsService
 
 
 PREFIX = '/api/agent-runner/v1'
+
+pytestmark = pytest.mark.usefixtures("enable_execution_gates")
 
 
 def test_review_queue_api_with_postgresql(monkeypatch, migrated_database) -> None:
@@ -107,6 +110,17 @@ def test_review_queue_api_with_postgresql(monkeypatch, migrated_database) -> Non
             assert failed.status_code == 200 and failed.json()['status'] == 'failed'
             retried = client.post(f'{PREFIX}/tasks/{task_id}/retry', headers=headers)
             assert retried.status_code == 200 and retried.json()['auto_retry_remaining'] == 3
+
+            settings = SettingsService(engine)
+            flag = settings.resolve_flag('agent_runner.review.enabled', workspace_id, 'owner')
+            settings.set_flag('workspace', workspace_id, 'agent_runner.review.enabled', False, 'api gate test', flag['etag'], 'owner')
+            denied = client.post(f'{PREFIX}/workspaces/{workspace_id}/review-jobs', json={
+                'repository_id': repository_id, 'pr_number': 10, 'base_branch': 'main',
+                'head_sha': 'b' * 40, 'plan_id': plan.json()['id'], 'diff': 'diff',
+            }, headers=headers)
+            assert denied.status_code == 403
+            assert denied.headers['content-type'].startswith('application/problem+json')
+            assert denied.json()['code'] == 'feature_flag.review_disabled'
     finally:
         main.app.dependency_overrides.clear()
         engine.dispose()

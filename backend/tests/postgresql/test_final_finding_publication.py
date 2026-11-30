@@ -16,6 +16,9 @@ from app.modules.agent_runner.publication_contracts import final_finding_publica
 from test_review_synthesis import FakeAdapter, _engine, _setup_synthesis
 
 
+pytestmark = pytest.mark.usefixtures("enable_execution_gates")
+
+
 class FakeGitHubAdapter:
     def __init__(self):
         self.calls = []

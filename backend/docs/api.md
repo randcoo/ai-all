@@ -543,7 +543,7 @@ Base URL：`/api/agent-runner/v1`。
 
 ## 18. Provider Execution API
 
-`POST /api/agent-runner/v1/tasks/{task_id}/execute` 只接受当前 Worker 已 Claim 且仍在 Lease 内的 running Task。请求同时需要 `X-API-Key` 和 `X-Worker-ID`。
+`POST /api/agent-runner/v1/tasks/{task_id}/execute` 只接受当前 Worker 已 Claim 且仍在 Lease 内的 running Task。请求同时需要 `X-API-Key` 和 `X-Worker-ID`。执行前会重新解析 Global `platform.feature.agent_runner.enabled` Setting 与 Workspace `agent_runner.review.enabled` Feature Flag；禁用时返回 403，Provider CLI 不启动。
 
 ```http
 POST /api/agent-runner/v1/tasks/{task_id}/execute
@@ -564,12 +564,13 @@ Content-Type: application/json
 - Qoder 使用固定 Read/Grep/Glob 参数与受信任路径 hook；Codex 必须配置 `CODEX_PERMISSION_PROFILE_PATH`，否则失败关闭。
 - 成功返回更新后的 Task；重复执行、Worker 不匹配或 Lease 丢失返回 `409`。
 - 撤销/过期 Credential、无效输出、危险路径和缺失 Provider 配置按永久失败处理；超时与传输失败按 transient 处理。
+- Feature Gate 禁用返回 `feature_flag.module_disabled`、`feature_flag.review_disabled` 或 `feature_flag.synthesis_disabled`；Settings 不可用返回 503 `feature_gates.unavailable`，不回退默认值。
 - 错误使用 `application/problem+json`，不包含 Secret、完整 Prompt 或原始 Provider stderr。
 - 该接口不会自动发布 GitHub Comment 或 Request changes，仍必须经过人工审核。
 
 ## 19. Review Synthesis 与 Final Finding API
 
-Base URL：`/api/agent-runner/v1`。所有路由需要 `X-API-Key`；人工身份来自 `BOOTSTRAP_USER_ID`。
+Base URL：`/api/agent-runner/v1`。所有路由需要 `X-API-Key`；人工身份来自 `BOOTSTRAP_USER_ID`。强模型 Synthesis 需要 Global module master 与 Workspace Synthesis Flag 同时开启；manual Final Finding authoring 只要求 module master 开启。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

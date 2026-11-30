@@ -105,6 +105,7 @@ Prompt 明确要求：
 ### 4.5 Provider Execution 边界
 
 - 执行路由同时校验 API Key 与 `X-Worker-ID`，只允许 Task 当前所属 Worker 执行 running Task。
+- PostgreSQL API/Worker 直接解析 Global module master Setting 与 Workspace Review/Synthesis Feature Flags；禁用或 Settings 不可用时 fail closed，绕过 Console 不能执行 Provider。只读状态与 Publisher recovery 保持可用。
 - Worker 提供的仓库路径必须解析在 `WORK_ROOT` 内；逃逸仓库根目录的符号链接在 Provider 调用前拒绝。
 - Credential 按 Task 快照中的 ID、Owner、Provider、版本和 KEK 版本精确解析，撤销、过期或版本不匹配时失败关闭。
 - 每次执行使用新的 `0700` Temporary Provider Home，成功、失败、超时和取消均清理；子进程环境不继承 GitHub、Nexa API 或 Webhook Secret。

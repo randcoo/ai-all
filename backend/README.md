@@ -186,7 +186,7 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 ### 6. Settings Registry
 
-`/api/settings/v1` 提供代码定义的 Setting/Feature Flag、Global/Workspace/default precedence、ETag/If-Match、RFC 9457 错误、事务审计和 Review Job 配置快照。Settings 只使用 PostgreSQL Runtime DSN；未配置 `DATABASE_URL` 时返回 503，不回退到 SQLite 或环境变量。
+`/api/settings/v1` 提供代码定义的 Setting/Feature Flag、Global/Workspace/default precedence、ETag/If-Match、RFC 9457 错误、事务审计和 Review Job 配置快照。Settings 只使用 PostgreSQL Runtime DSN；未配置 `DATABASE_URL` 时返回 503，不回退到 SQLite 或环境变量。Global module master、Review 与 Synthesis gates 由 PostgreSQL API/Worker 直接强制执行，Job snapshot 保存 effective gate 元数据。
 
 ### 7. Provider Credentials
 
@@ -210,15 +210,15 @@ Qoder 只获得 `Read`、`Grep`、`Glob`，没有 Bash。GitHub/API 密钥不会
 
 ### 12. Review Task Queue
 
-`/api/agent-runner/v1` 提供 Review Plan、Job、Task、Worker 注册、Claim、Heartbeat、complete/fail、human retry 和 Reaper。Job 创建时原子快照 Model/Prompt/Skill/Credential；Claim 使用 `FOR UPDATE SKIP LOCKED`，required-first FIFO，一个 Worker 同时只持有一个 Task。Lease 为 60 秒，过期按 transient failure 进入重试预算；永久失败或预算耗尽后进入人工 retry。
+`/api/agent-runner/v1` 提供 Review Plan、Job、Task、Worker 注册、Claim、Heartbeat、complete/fail、human retry 和 Reaper。Job 创建时原子快照 Model/Prompt/Skill/Credential 与 effective execution gates；Claim 使用 `FOR UPDATE SKIP LOCKED`，required-first FIFO，只选择当前 Review 开启的 Workspace，一个 Worker 同时只持有一个 Task。Lease 为 60 秒，过期按 transient failure 进入重试预算；永久失败或预算耗尽后进入人工 retry。
 
 ### 13. Provider Execution
 
-`POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、原生 Skill 物化、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Skill 仅复制快照中声明 entry，自动 Skill 加入 Prompt 列表，旧/篡改快照在 Provider 启动前失败。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt、Skill 内容或原始 stderr，也不会绕过人工 GitHub 发布审核。
+`POST /api/agent-runner/v1/tasks/{task_id}/execute` 将已 Claim 的 running Task 收敛到一个执行模块：精确 Credential 版本解析、当前 Review Feature Gate 校验、Prompt 渲染、仓库路径/符号链接检查、Temporary Provider Home、原生 Skill 物化、Lease heartbeat、固定 Qoder/Codex adapter、结构化输出校验和原子 raw Finding 持久化。Skill 仅复制快照中声明 entry，自动 Skill 加入 Prompt 列表，旧/篡改快照在 Provider 启动前失败。Qoder 仅允许 Read/Grep/Glob；Codex 缺少受信任 permission profile 时返回 503。执行失败不会泄露 Secret、Prompt、Skill 内容或原始 stderr，也不会绕过人工 GitHub 发布审核。
 
 ### 14. Review Synthesis 与 Final Finding
 
-控制台在 required Tasks 完成后构建不可变 Synthesis 输入：PR 元数据、完整 diff、Task/raw Finding、指纹冲突聚簇和固定 Head 的源码 excerpts。强模型按精确 Credential、Model Profile 与 published Prompt 执行，输出经过确定性跨引用校验，允许一次 repair 和三次 transient Provider attempts；Final Findings、source decisions、Run 与 Job 状态在同一事务提交。
+强模型 Synthesis 前校验 Global module master 与 Workspace Synthesis Feature Flag；禁用时不创建 Run 或调用 Provider，manual Final Finding authoring 只要求 module master。控制台在 required Tasks 完成后构建不可变 Synthesis 输入：PR 元数据、完整 diff、Task/raw Finding、指纹冲突聚簇和固定 Head 的源码 excerpts。强模型按精确 Credential、Model Profile 与 published Prompt 执行，输出经过确定性跨引用校验，允许一次 repair 和三次 transient Provider attempts；Final Findings、source decisions、Run 与 Job 状态在同一事务提交。
 
 失败后保留 raw Findings，并可由人工启用 manual Synthesis。Final Finding API 提供来源链、ETag 编辑、approved/rejected/request_changes 决策和 terminal 保护；任何状态都不会自动调用 GitHub，后续发布仍必须先人工批准。
 

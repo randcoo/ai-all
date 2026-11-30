@@ -14,7 +14,11 @@ from app.modules.agent_runner.provider_execution import ProviderExecutionError, 
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
 from app.modules.provider_credentials.kek import LocalKekProvider
 from app.modules.provider_credentials.service import CredentialService
+from app.modules.settings.service import SettingsService
 from test_review_queue import _create_job, _published_skill, _setup, _skill_plan
+
+
+pytestmark = pytest.mark.usefixtures("enable_execution_gates")
 
 
 class AcceptingValidator:
@@ -189,6 +193,26 @@ def test_invalid_skill_snapshot_fails_before_provider_call(migrated_database, tm
     assert adapter.calls == 0
     assert queue.get_task(task['id'])['status'] == 'failed'
     assert list((executor.work_root / 'provider-homes').iterdir()) == []
+    engine.dispose()
+
+
+def test_disabled_review_fails_before_provider_call(migrated_database, tmp_path: Path) -> None:
+    engine = create_engine(migrated_database)
+    adapter = FakeAdapter(json_review())
+    queue, credentials, job, worker, task, repository, executor = _execution_setup(engine, tmp_path, adapter)
+    settings = SettingsService(engine)
+    state = settings.resolve_flag("agent_runner.review.enabled", job["workspace_id"], "owner")
+    settings.set_flag(
+        "workspace", job["workspace_id"], "agent_runner.review.enabled", False,
+        "disable execution", state["etag"], "owner",
+    )
+    with pytest.raises(ProviderExecutionError) as caught:
+        executor.execute(task["id"], worker["id"], repository)
+    assert caught.value.code == "feature_flag.review_disabled"
+    assert adapter.calls == 0
+    assert queue.get_task(task["id"])["status"] == "failed"
+    home_root = executor.work_root / "provider-homes"
+    assert not home_root.exists() or list(home_root.iterdir()) == []
     engine.dispose()
 
 

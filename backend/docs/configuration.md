@@ -42,6 +42,14 @@ flowchart LR
 
 `API_KEY` 为空时应用启动失败。生产环境应使用足够长的随机值，并通过 Secret 注入。
 
+### 2.1 Execution Feature Gates
+
+- Global Setting `platform.feature.agent_runner.enabled` 是模块 master，默认 `false`。
+- Workspace Feature Flag `agent_runner.review.enabled` 控制 Review Job 创建、Task Claim 与 Provider 执行，默认 `false`。
+- Workspace Feature Flag `agent_runner.synthesis.enabled` 控制强模型 Synthesis，默认 `false`；manual Final Finding authoring 只受 module master 控制。
+
+这些值通过 PostgreSQL Settings API 配置，API 与 Worker 会直接强制执行，不是仅前端显隐。必须先启用 module master，再启用 Review/Synthesis；读取已有 Job、Finding、Audit 与 Publisher stale recovery 在执行关闭时仍可用。Flag/Settings 存储不可用时执行 fail closed，不使用环境变量或默认值回退。
+
 ## 3. GitHub 配置
 
 | 变量 | 默认值 | 说明 |

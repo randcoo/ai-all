@@ -153,13 +153,13 @@ npm run dev
 打开 `http://localhost:5173/#/settings`（生产静态控制台为 `http://localhost:8000/console#/settings`），在平台侧栏进入 **Settings**。Console 从 Registry 加载代码定义的 Setting 与 Feature Flag，支持 Global/Workspace 编辑、ETag 冲突恢复、override 删除、变更理由和配置快照。
 
 - `VITE_WORKSPACE_ID` 必须指向 PostgreSQL 中已存在的 Workspace；当前单 Workspace 选择器只显示该上下文。
-- `platform.ui.menu.agent_runner.visible` 控制 Agent Runner 菜单；`platform.feature.agent_runner.enabled` 控制模块门禁；`agent_runner.review.enabled` 控制 Review 执行。
+- `platform.ui.menu.agent_runner.visible` 控制 Agent Runner 菜单；`platform.feature.agent_runner.enabled` 控制模块 master；`agent_runner.review.enabled` 控制 Review 执行；`agent_runner.synthesis.enabled` 控制强模型 Synthesis。PostgreSQL API/Worker 会直接强制执行，不仅依赖前端显隐。
 - Secret 材料不会进入通用 Setting 编辑器，请使用 Provider Credentials/GitHub App 专用 API。
 - Settings API 不可用时显示 503/Retry，不会回退到 SQLite、环境变量或浏览器持久化。
 
 ### 4. 启用真实 Qoder Review
 
-PostgreSQL 路径通过 Provider Credentials API 获取版本化 Qoder PAT，并在 Temporary Provider Home 中注入 `QODER_PERSONAL_ACCESS_TOKEN`；不读取 Qoder Desktop/浏览器登录态。创建 active Credential 前需要接入真实 Provider validator，当前未配置时 API 会明确返回 503。
+PostgreSQL 路径通过 Provider Credentials API 获取版本化 Qoder PAT，并在 Temporary Provider Home 中注入 `QODER_PERSONAL_ACCESS_TOKEN`；不读取 Qoder Desktop/浏览器登录态。创建 active Credential 前需要接入真实 Provider validator，当前未配置时 API 会明确返回 503。开始前还必须在 Settings 中启用 Global module master 与 Workspace Review Flag，否则 Job 创建/Claim/Provider 执行会直接返回 403。
 
 准备好 Credential、Model/Worker Profile、Review Plan 和 GitHub 访问后，在单独终端启动 Reviewer：
 
