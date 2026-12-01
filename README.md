@@ -2,7 +2,7 @@
 
 > 一个可扩展的智能助手平台。第一个业务模块 **Agent Runner** 通过 Qoder 审查 GitHub Pull Request，并由人类审核、批准和发布评论。
 
-Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构化意见，人类负责决定是否发布**。它不自动修改代码、不自动合并 PR，也不会在未经批准时留下任何评论。
+Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构化意见，人类负责决定是否发布**。它不会在未经批准时留下任何评论。唯一会修改代码的路径是 Findings Remediation：只对 Nexa 自己打开的 PR 生效，最多两轮，且必须所有命名 check 通过后才可合并。
 
 | 项目状态 | 技术形态 | Review 提供方 | 发布策略 |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Nexa 把“自动 Review”拆成两个明确阶段：**Agent 负责提出结构
 - **多语言内容**：Findings 与发布评论支持 English、简体中文、한국어。
 - **人工审核闭环**：支持编辑、批准、拒绝、单条 Approve + Publish 和 Request changes。
 - **可控发布**：只有 `approved` finding 能发布 inline comment；自建 PR 的 Request changes 自动回退为 COMMENT Review。
+- **Findings Remediation**：仅 automation-created PR 可启动；把 actionable Final Findings 变成 `nexa/remediation/**` 分支和带 marker 的 PR，最多两轮，required checks 全绿后才合并。
 - **可扩展队列**：使用 PostgreSQL `FOR UPDATE SKIP LOCKED`、Lease/Heartbeat/Reaper，固定两个 Reviewer Pod，不引入 Redis、RQ 或其他消息队列。
 - **运行可观测**：后台展示 Worker 在线数量、idle/busy、当前 Job 与队列统计。
 

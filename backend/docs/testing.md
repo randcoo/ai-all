@@ -34,7 +34,7 @@ pip install -r backend/requirements-dev.txt
 (cd backend && python -m pytest -q)
 ```
 
-当前后端测试数量：**385**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis、Final Finding Review、PostgreSQL Publication 和 Kubernetes Workload 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
+当前后端测试数量：**401**，其中包含 PostgreSQL baseline、Settings Registry、Provider Credential、Model Profile、Prompt Template、Skill Bundle、GitHub App routing、Review Task Queue、Provider Execution、Review Synthesis、Final Finding Review、PostgreSQL Publication、Kubernetes Workload 和 Findings Remediation 的单元/服务/API 集成测试。未配置 PostgreSQL URL 时，集成测试会跳过；CI 必须配置并运行。
 
 ### 前端单元与组件测试
 
@@ -44,7 +44,7 @@ pip install -r backend/requirements-dev.txt
 (cd frontend && npm run build)
 ```
 
-当前前端测试数量：**36**。
+当前前端测试数量：**51**。
 
 ### Playwright
 
@@ -59,7 +59,7 @@ pip install -r backend/requirements-dev.txt
 CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 ```
 
-当前浏览器流程：**2 passed**，覆盖语言 Tab、单条 Approve + Publish、居中确认弹窗与 Settings Console golden path。
+当前浏览器流程：**2 passed 1 skipped**，覆盖语言 Tab、单条 Approve + Publish、居中确认弹窗与 Settings Console golden path；Live PostgreSQL 流程在未配置环境变量时跳过。
 
 ## 3. 测试分层
 
@@ -81,6 +81,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e
 | PostgreSQL Publication | `test_publication_contracts.py`、`test_final_finding_publication_api.py`、`tests/postgresql/test_github_publication_adapter.py`、`tests/postgresql/test_final_finding_publication.py` | marker/渲染、GHES App/PAT、approved Claim、Attempt、并发、幂等恢复、Head 校验、失败重试、Request changes 自建回退、审计脱敏 |
 | Skill materialization | `test_skill_execution.py`、`tests/postgresql/test_review_queue.py`、`tests/postgresql/test_provider_execution.py` | 不可变 entry 捕获、源漂移原子拒绝、原生 Qoder/Codex 布局、frontmatter/invocation、checksum/路径/重复/文本/大小边界、Provider 启动前失败、Home 清理、Audit 脱敏 |
 | Kubernetes Workload | `test_workload_runners.py`、`test_workload_startup.py`、`test_review_repository.py`、`tests/postgresql/test_workload_startup_postgresql.py` | Runner 注册/Claim/空闲心跳/SIGTERM/失败清理、Publisher recovery、迁移门禁、Runtime 只读版本、Git 凭据隔离/redirect/process-group timeout、清单角色与安全约束 |
+| Findings Remediation | `tests/postgresql/test_remediation.py`、`test_review_queue_api.py` | 0008 迁移、automation marker 推导、幂等启动、人工 PR 拒绝、SKIP LOCKED Claim、租约归属、路径安全、两轮上限、marker/Head 校验、failed check 阻塞、合并确认与审计 |
 | GitHub CLI | `test_github.py` | `gh api` 参数、评论格式、限流 Header、自建 PR 回退 |
 | Poller | `test_polling.py` | 分页、ETag/304、限流、去重、空尾页 |
 | 安全 | `test_qoder_path_guard.py`、`test_tasks.py` | 路径逃逸、符号链接、凭据隔离 |

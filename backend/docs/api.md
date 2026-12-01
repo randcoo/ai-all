@@ -624,7 +624,26 @@ Synthesis 与 Final Finding 错误使用 `application/problem+json`。Run 只记
 
 GHES 身份来自 Workspace primary App Installation 或显式 Service Account。生产 client 支持 `env://NAME` 与 `file:///absolute/path` Secret reference、RS256 App JWT 和 Installation token；Secret 缺失、Repository/Installation 跨 GHES host 或 binding inactive 时返回 503/409，不会回退到公共 GitHub CLI 登录态。
 
-## 21. Audit Events API
+## 21. Findings Remediation API
+
+Base URL：`/api/agent-runner/v1`。仅 automation-created PR 的 Review Job 可启动 remediation。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/review-jobs/{job_id}/remediation` | 启动（或幂等返回）一条 remediation run，body 传 `required_checks` |
+| `GET` | `/review-jobs/{job_id}/remediation` | 列出该 Job 的 remediation run |
+| `GET` | `/remediation-runs/{run_id}` | 读取单条 run 的 canonical 状态 |
+| `POST` | `/remediation-runs/claim` | Worker 认领 queued/过期 run，body 传 `worker_name` |
+| `POST` | `/remediation-runs/{run_id}/heartbeat` | 续租，body 传 `worker_name` |
+| `POST` | `/remediation-runs/{run_id}/complete` | 提交改动文件与摘要，header 传 `X-Worker-Name` |
+| `POST` | `/remediation-runs/{run_id}/review` | 记录 remediation PR 的 Review Job，body 传 `review_job_id` |
+| `POST` | `/remediation-runs/{run_id}/merge` | 校验 required checks 后合并 |
+
+状态机：`queued → running → awaiting_review → {queued | awaiting_checks | blocked}`，终态为 `merged` 或 `failed`。最多两轮；第二轮仍有 actionable Finding 时进入 `blocked` 并写 `remediation.round_limit`。
+
+eligibility 由服务端从 PR body 的 `<!-- nexa:remediation -->` marker 或 `nexa/remediation/**` 分支推导，不接受客户端传入的 `automation_created`。合并要求 PR 打开、未合并、Head 与 run 一致、body 带 marker，且每个 named check 都是 `success`；未确认合并会落 `failed`。
+
+## 22. Audit Events API
 
 Base URL：`/api/platform/v1/audit-events`。当前 API Key 作为 Bootstrap Owner；未来 Membership 授权不在此 change 内。
 
