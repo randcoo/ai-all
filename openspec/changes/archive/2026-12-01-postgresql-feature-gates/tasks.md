@@ -16,7 +16,7 @@
 
 - [x] 3.1 Enable flags explicitly in PostgreSQL test fixtures and add API error-contract coverage.
 - [x] 3.2 Update backend API/configuration/security documentation and test inventory.
-- [ ] 3.3 Run backend/PostgreSQL/frontend regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
+- [x] 3.3 Run backend/PostgreSQL/frontend regression, OpenSpec strict, documentation checks, archive, commit, and push `origin/main`.
 
 ## Follow-up
 
