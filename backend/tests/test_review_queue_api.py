@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 import app.core.security as security
 import app.modules.agent_runner.review_queue_router as queue_router
-from app.modules.agent_runner.review_queue import ReviewQueueError
+from app.modules.agent_runner.review_queue import ReviewQueueError, is_remediation_pull_request
 
 
 PREFIX = '/api/agent-runner/v1'
@@ -78,6 +78,15 @@ def test_create_job_requires_auth_and_uses_trusted_identity(monkeypatch) -> None
     assert unauthorized.status_code == 401
     assert created.status_code == 200
     assert created.json()['creator_user_id'] == 'bootstrap-user'
+
+
+def test_remediation_pr_is_recognized_without_caller_opt_in() -> None:
+    assert is_remediation_pull_request(pr_body='<!-- nexa:remediation -->\n\nAutomated remediation') is True
+    assert is_remediation_pull_request(branch_name='nexa/remediation/abc') is True
+    assert is_remediation_pull_request(pr_body='human wrote this') is False
+    assert is_remediation_pull_request(branch_name='feature/x') is False
+    assert is_remediation_pull_request(pr_body='see nexa:remediation') is False
+    assert is_remediation_pull_request() is False
 
 
 def test_worker_claim_heartbeat_and_reap(monkeypatch) -> None:

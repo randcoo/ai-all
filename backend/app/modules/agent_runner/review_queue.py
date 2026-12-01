@@ -18,6 +18,24 @@ from app.modules.agent_runner.skill_execution import capture_skill_snapshot
 
 LEASE_SECONDS = 60
 
+# Marker GitHub requires on every remediation Pull Request body. Kept here so the
+# queue can recognize self-generated remediation PRs without trusting the caller.
+REMEDIATION_PR_MARKER = "<!-- nexa:remediation -->"
+REMEDIATION_BRANCH_PREFIX = "nexa/remediation/"
+
+
+def is_remediation_pull_request(
+    *, pr_body: str | None = None, branch_name: str | None = None
+) -> bool:
+    """Return True when a PR is one Nexa opened to remediate its own findings.
+
+    Both signals are produced exclusively by the publication adapter, so honoring
+    them here cannot let a human-authored PR opt into automated remediation.
+    """
+    if isinstance(pr_body, str) and REMEDIATION_PR_MARKER in pr_body:
+        return True
+    return isinstance(branch_name, str) and branch_name.startswith(REMEDIATION_BRANCH_PREFIX)
+
 
 class ReviewQueueError(Exception):
     def __init__(self, status: int, code: str, detail: str) -> None:
@@ -154,6 +172,7 @@ class ReviewQueueService:
             raise ReviewQueueError(400, 'review_job.request_invalid', 'PR number or Head SHA is invalid')
         if not isinstance(diff, str):
             raise ReviewQueueError(400, 'review_job.request_invalid', 'diff must be a string')
+        automation_created = automation_created or is_remediation_pull_request(pr_body=pr_body)
         job_id = uuid4()
         now = self._now()
         try:

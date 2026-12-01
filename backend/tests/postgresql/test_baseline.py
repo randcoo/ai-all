@@ -231,7 +231,8 @@ def test_baseline_verification_detects_schema_drift(migrated_database) -> None:
     with engine.connect() as connection:
         report = verify_baseline(connection)
         assert report["valid"] is True
-        assert report["table_count"] == 48
+        # 49 = 48 canonical tables plus agent_runner.remediation_runs (migration 0008).
+        assert report["table_count"] == 49
         connection.commit()
         transaction = connection.begin()
         connection.execute(text("DROP INDEX agent_runner.ix_agent_task_finding_fingerprint"))

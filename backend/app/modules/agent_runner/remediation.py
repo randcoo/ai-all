@@ -235,6 +235,10 @@ class RemediationService:
                     )
                     pr = {**run, "pr_number": created["number"], "pr_url": created["html_url"]}
                 values = {"status": "awaiting_review", "head_sha": head, "branch_name": branch, "worker_name": None, "lease_expires_at": None, "updated_at": now}
+                if run["round_count"] == 1:
+                    # Persist the PR identity so later review rounds and merges can
+                    # verify that a Review Job belongs to *this* remediation PR.
+                    values.update(pr_number=created["number"], pr_url=created["html_url"])
                 with self.engine.begin() as connection:
                     connection.execute(update(domain.remediation_runs).where(domain.remediation_runs.c.id == run_id).values(**values))
                     self._audit(connection, {**pr, **values}, "remediation.round_completed", {"head_sha": head})
@@ -287,6 +291,9 @@ class RemediationService:
                 pr = self.github.get_remediation_pull_request(job["repository_id"], run["pr_number"])
                 if pr["state"] != "open" or pr["merged"] or pr["head_sha"] != run["head_sha"]:
                     raise RemediationError(409, "remediation.pr_changed", "Remediation PR is closed, merged, or has a different Head")
+                body = pr.get("body")
+                if not isinstance(body, str) or "<!-- nexa:remediation -->" not in body:
+                    raise RemediationError(409, "remediation.pr_not_automation_created", "Pull request lacks the Nexa remediation marker")
                 checks = self.github.get_required_checks(job["repository_id"], run["head_sha"], run["required_checks"])
                 if any(state != "success" for state in checks.values()):
                     with self.engine.begin() as connection:
@@ -295,10 +302,16 @@ class RemediationService:
                     return self.get(run_id)
                 if not self.github.merge_remediation_pull_request(job["repository_id"], run["pr_number"], run["head_sha"]):
                     raise RemediationError(409, "remediation.merge_rejected", "GitHub did not confirm the merge")
+            except RemediationError as exc:
+                # A rejected merge or a GitHub failure leaves the PR in an unknown
+                # state; fail closed so a human must investigate instead of retrying.
+                if exc.code in {"remediation.merge_rejected", "remediation.github_failed"}:
+                    with self.engine.begin() as connection:
+                        connection.execute(update(domain.remediation_runs).where(domain.remediation_runs.c.id == run_id).values(status="failed", error=exc.code, updated_at=self._now()))
+                        self._audit(connection, run, "remediation.failed", {"error_code": exc.code})
+                raise
             except Exception as exc:
                 code = getattr(exc, "code", "remediation.github_failed")
-                if isinstance(exc, RemediationError):
-                    raise
                 with self.engine.begin() as connection:
                     connection.execute(update(domain.remediation_runs).where(domain.remediation_runs.c.id == run_id).values(status="failed", error=code, updated_at=self._now()))
                     self._audit(connection, run, "remediation.failed", {"error_code": code})

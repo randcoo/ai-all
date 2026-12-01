@@ -5,6 +5,8 @@ from alembic.config import Config
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
+from app.db.startup import expected_heads
+
 
 def test_synthesis_integrity_downgrade_is_non_destructive(migrated_database) -> None:
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
@@ -16,7 +18,7 @@ def test_synthesis_integrity_downgrade_is_non_destructive(migrated_database) -> 
         assert "version" in {column["name"] for column in inspect(engine).get_columns("findings", schema="agent_runner")}
         assert "review_finding_clusters" in inspect(engine).get_table_names(schema="agent_runner")
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT version_num FROM public.alembic_version")).scalar() == "0007_runtime_migration_guard"
+            assert connection.execute(text("SELECT version_num FROM public.alembic_version")).scalar() in expected_heads()
     finally:
         engine.dispose()
 
@@ -66,7 +68,7 @@ def test_synthesis_integrity_migration(migrated_database) -> None:
         runtime_cluster_source_delete = connection.execute(
             text("SELECT has_table_privilege('nexa_runtime', 'agent_runner.review_finding_cluster_sources', 'DELETE')")
         ).scalar()
-    assert revision == "0007_runtime_migration_guard"
+    assert revision in expected_heads()
     assert version[0] == "NO"
     assert "1" in version[1]
     assert tables == {"review_finding_clusters", "review_finding_cluster_sources"}

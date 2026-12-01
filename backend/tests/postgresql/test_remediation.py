@@ -45,6 +45,8 @@ class FakeGitHub:
 @pytest.fixture
 def context(migrated_database):
     engine = create_engine(migrated_database)
+    # Each test gets fresh workspace/user/repository/job rows with uuid4 identifiers,
+    # so only remediation runs need explicit cleanup before the assertions run.
     with engine.begin() as connection:
         connection.execute(delete(domain.remediation_runs))
     workspace, user, enterprise, repository, job = [str(uuid4()) for _ in range(5)]
@@ -115,6 +117,7 @@ def test_claim_is_atomic_and_lease_is_owned(context):
 
 def test_complete_publishes_branch_commit_and_marked_pr(context):
     service, github, _, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     done = service.complete(run["id"], "worker-a", {"src/a.py": "fixed"}, "Fixed")
     assert done["status"] == "awaiting_review"
@@ -128,6 +131,7 @@ def test_complete_publishes_branch_commit_and_marked_pr(context):
 @pytest.mark.parametrize("path", ["../escape", "/absolute", ".git/config", "a/../../b"])
 def test_complete_rejects_unsafe_paths_before_github(context, path):
     service, github, _, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     with pytest.raises(RemediationError) as caught:
         service.complete(run["id"], "worker-a", {path: "bad"}, "Bad")
@@ -136,14 +140,19 @@ def test_complete_rejects_unsafe_paths_before_github(context, path):
 
 
 def review_job(context, head, *, automation=True, finding=False):
-    _, _, engine, job, repository, user = context
+    """Insert the Review Job GitHub would create for the remediation PR.
+
+    The remediation run's PR number is the one returned by FakeGitHub (42), not the
+    source PR number, so record_review()'s PR-identity check can match it.
+    """
+    _, github, engine, job, repository, user = context
     review_id = str(uuid4())
     now = datetime.now(timezone.utc)
     with engine.begin() as connection:
         source = connection.execute(select(domain.review_jobs).where(domain.review_jobs.c.id == job)).mappings().one()
         connection.execute(insert(domain.review_jobs).values(
             id=review_id, workspace_id=source["workspace_id"], repository_id=repository,
-            pr_number=source["pr_number"], base_branch="main", head_sha=head, mode="standard",
+            pr_number=42, base_branch="main", head_sha=head, mode="standard",
             source="api", status="completed", review_status="awaiting_review",
             synthesis_status="succeeded", automation_created=automation,
             request_snapshot={}, config_snapshot={}, queued_at=now, finished_at=now,
@@ -161,6 +170,7 @@ def review_job(context, head, *, automation=True, finding=False):
 
 def test_second_round_uses_new_platform_findings(context):
     service, _, _, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     done = service.complete(run["id"], "worker-a", {"src/a.py": "fixed"}, "Fixed")
     review = review_job(context, done["head_sha"], finding=True)
@@ -177,6 +187,7 @@ def test_second_round_uses_new_platform_findings(context):
 
 def test_merge_requires_exact_head_required_checks_and_marker(context):
     service, github, _, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     done = service.complete(run["id"], "worker-a", {"src/a.py": "fixed"}, "Fixed")
     review = review_job(context, done["head_sha"])
@@ -198,6 +209,7 @@ def test_merge_requires_exact_head_required_checks_and_marker(context):
 
 def test_successful_merge_is_audited(context):
     service, github, engine, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     done = service.complete(run["id"], "worker-a", {"src/a.py": "fixed"}, "Fixed")
     review = review_job(context, done["head_sha"])
@@ -212,6 +224,7 @@ def test_successful_merge_is_audited(context):
 
 def test_unconfirmed_merge_fails_closed(context):
     service, github, _, _, _, _ = context
+    start(context)
     run = service.claim("worker-a")
     done = service.complete(run["id"], "worker-a", {"src/a.py": "fixed"}, "Fixed")
     review = review_job(context, done["head_sha"])

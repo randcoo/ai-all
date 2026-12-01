@@ -78,6 +78,9 @@ function apiWith(overrides: Partial<AgentRunnerApi> = {}): AgentRunnerApi {
     publishJob: vi.fn(),
     retryFailed: vi.fn(),
     requestChanges: vi.fn(),
+    startRemediation: vi.fn(),
+    getRemediation: vi.fn(),
+    listRemediation: vi.fn().mockResolvedValue([]),
     ...overrides,
   };
 }
