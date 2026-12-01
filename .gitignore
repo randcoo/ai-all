@@ -13,3 +13,7 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+
+# Runtime Skill Bundle materialization (NEXA_SKILL_BUNDLE_ROOT); never commit
+# immutable git clones. Only authored bundles under data/skill-bundles/<name>/ are tracked.
+data/skill-bundles/git-*/
