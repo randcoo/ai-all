@@ -1,7 +1,7 @@
 export type Severity = "P0" | "P1" | "P2" | "P3";
 export type Side = "LEFT" | "RIGHT";
 export type ReviewLanguage = "en" | "zh" | "ko";
-export type JobStatus = "queued" | "running" | "completed" | "failed";
+export type JobStatus = "queued" | "running" | "aggregating" | "completed" | "failed" | "partial_failed";
 export type ReviewStatus =
   | "pending"
   | "awaiting_review"
@@ -64,9 +64,32 @@ export interface ReviewJob {
   failed_count: number;
 }
 
+export interface FindingEvidence {
+  excerpt_id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  explanation: string;
+}
+
+export interface FindingSource {
+  task_finding_id: string;
+  decision: string;
+  cluster_id: string | null;
+  cluster_fingerprint: string | null;
+  rationale: string | null;
+}
+
 export interface Finding {
   id: string;
   job_id: string;
+  etag?: string;
+  issue_type?: string;
+  evidence?: FindingEvidence[];
+  sources?: FindingSource[];
+  confidence?: number | null;
+  source_type?: "synthesis" | "manual";
+  synthesis_run_id?: string | null;
   severity: Severity;
   title: string;
   path: string;
@@ -108,6 +131,7 @@ export type FindingUpdate = Partial<
     | "body"
     | "suggestion"
     | "reviewer_note"
+    | "translations"
   >
 >;
 
@@ -125,7 +149,7 @@ export interface WorkerStatus {
 }
 
 export interface WorkerPoolStatus {
-  configured: number;
+  configured?: number;
   alive: number;
   idle: number;
   busy: number;
@@ -138,12 +162,13 @@ export interface AgentRunnerApi {
   listJobs(): Promise<ReviewJob[]>;
   getWorkerStatus(): Promise<WorkerPoolStatus>;
   getJob(jobId: string): Promise<ReviewJobDetail>;
-  createReview(input: CreateReviewInput): Promise<{ id: string; status: string }>;
-  updateFinding(findingId: string, update: FindingUpdate): Promise<Finding>;
+  createReview?(input: CreateReviewInput): Promise<{ id: string; status: string }>;
+  updateFinding(findingId: string, update: FindingUpdate, etag?: string): Promise<Finding>;
   decideFinding(
     findingId: string,
     decision: "approved" | "rejected" | "request_changes",
     reviewerNote?: string,
+    etag?: string,
   ): Promise<Finding>;
   publishFinding(findingId: string, language?: ReviewLanguage): Promise<PublishResult>;
   publishJob(jobId: string, language?: ReviewLanguage): Promise<PublishResult>;

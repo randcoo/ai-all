@@ -53,7 +53,7 @@ describe("Platform navigation", () => {
     expect(screen.getByText(/Existing Jobs and Findings remain available/)).toBeInTheDocument();
   });
 
-  it("shows a setup gate instead of executing Review when the master feature is disabled", async () => {
+  it("keeps existing Reviews available when the master module is disabled", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: /explore interactive demo/i }));
@@ -66,7 +66,8 @@ describe("Platform navigation", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.click(within(screen.getByRole("navigation", { name: "Platform modules" })).getByRole("button", { name: "Agent Runner" }));
-    expect(await screen.findByRole("heading", { name: "Agent Runner is not enabled" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "PR Reviews" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "PR Reviews" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Existing Jobs and Findings remain available/)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "New review" })).toBeDisabled();
   });
 });

@@ -91,7 +91,19 @@ The system SHALL provide a configuration snapshot preview containing effective v
 
 ### Requirement: Feature-driven navigation
 
-The system SHALL use the menu Setting `platform.ui.menu.agent_runner.visible` for Agent Runner menu visibility, the Global master Setting `platform.feature.agent_runner.enabled` for module access, and capability Feature Flags for module functions. Settings and the direct Agent Runner route SHALL remain reachable during bootstrap; a disabled master feature SHALL show a setup gate instead of executing Review.
+The system SHALL use the menu Setting for Agent Runner visibility and the Global master Setting for module access. Settings and the direct Agent Runner route SHALL remain reachable during bootstrap. Live Final Finding review SHALL use the selected Workspace's canonical PostgreSQL Review Jobs.
+
+#### Scenario: Review execution disabled after Jobs exist
+
+- **WHEN** an operator disables new Review execution while Final Findings already exist
+- **THEN** the Agent Runner route still displays those PostgreSQL Final Findings
+- **AND** execution controls remain disabled without hiding human review data
+
+#### Scenario: Master module disabled after Jobs exist
+
+- **WHEN** the master feature is disabled while existing Reviews remain stored
+- **THEN** the route displays existing Jobs and Findings with a disabled-module notice
+- **AND** creation and execution controls remain unavailable
 
 #### Scenario: Optional module disabled
 

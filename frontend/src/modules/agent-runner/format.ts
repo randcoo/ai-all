@@ -10,8 +10,10 @@ export const severityDescriptions: Record<Severity, string> = {
 export const jobStatusLabels: Record<JobStatus, string> = {
   queued: "Queued",
   running: "Running",
+  aggregating: "Aggregating",
   completed: "Completed",
   failed: "Failed",
+  partial_failed: "Partially failed",
 };
 
 export const reviewStatusLabels: Record<ReviewStatus, string> = {

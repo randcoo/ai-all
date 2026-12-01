@@ -353,12 +353,98 @@ class ReviewQueueService:
             ).order_by(domain.review_tasks.c.required.desc(), domain.review_tasks.c.order)).mappings().all()
         return [self._task_metadata(row) for row in rows]
 
+    def _job_metadata_query(self):
+        columns = (
+            domain.review_jobs.c.id, domain.review_jobs.c.workspace_id,
+            domain.review_jobs.c.repository_id, domain.review_jobs.c.pr_number,
+            domain.review_jobs.c.base_branch, domain.review_jobs.c.head_sha,
+            domain.review_jobs.c.mode, domain.review_jobs.c.source,
+            domain.review_jobs.c.status, domain.review_jobs.c.review_status,
+            domain.review_jobs.c.synthesis_status, domain.review_jobs.c.manual_synthesis,
+            domain.review_jobs.c.summary, domain.review_jobs.c.error,
+            domain.review_jobs.c.queued_at, domain.review_jobs.c.started_at,
+            domain.review_jobs.c.finished_at, domain.review_jobs.c.created_at,
+            domain.review_jobs.c.updated_at, domain.repositories.c.full_name.label('repository'),
+        )
+        counts = {
+            name: select(func.count()).select_from(domain.findings).where(
+                domain.findings.c.job_id == domain.review_jobs.c.id,
+                domain.findings.c.status == status,
+            ).correlate(domain.review_jobs).scalar_subquery().label(name)
+            for name, status in {
+                'finding_count': None, 'pending_count': 'pending', 'approved_count': 'approved',
+                'changes_requested_count': 'changes_requested', 'published_count': 'published',
+                'failed_count': 'failed',
+            }.items()
+        }
+        return select(*columns, *counts.values()).select_from(
+            domain.review_jobs,
+        ).join(
+            domain.repositories, domain.repositories.c.id == domain.review_jobs.c.repository_id,
+        )
+
     def get_job(self, job_id: str) -> dict[str, Any]:
         with self.engine.connect() as connection:
             row = connection.execute(select(domain.review_jobs).where(domain.review_jobs.c.id == job_id)).mappings().first()
         if row is None:
             raise ReviewQueueError(404, 'review_job.not_found', 'Review Job not found')
         return _jsonable(dict(row))
+
+    def get_job_metadata(self, job_id: str) -> dict[str, Any]:
+        try:
+            with self.engine.connect() as connection:
+                row = connection.execute(self._job_metadata_query().where(
+                    domain.review_jobs.c.id == job_id,
+                )).mappings().first()
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
+        if row is None:
+            raise ReviewQueueError(404, 'review_job.not_found', 'Review Job not found')
+        return _jsonable(dict(row))
+
+    def list_jobs(self, workspace_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        if type(limit) is not int or not 1 <= limit <= 200:
+            raise ReviewQueueError(400, 'review_job.limit_invalid', 'limit must be between 1 and 200')
+        query = self._job_metadata_query()
+        try:
+            with self.engine.connect() as connection:
+                if connection.execute(select(domain.workspaces.c.id).where(domain.workspaces.c.id == workspace_id)).first() is None:
+                    raise ReviewQueueError(404, 'review_job.workspace_not_found', 'Workspace not found')
+                rows = connection.execute(query.where(
+                    domain.review_jobs.c.workspace_id == workspace_id,
+                ).order_by(domain.review_jobs.c.queued_at.desc(), domain.review_jobs.c.id.desc()).limit(limit)).mappings().all()
+            return [_jsonable(dict(row)) for row in rows]
+        except ReviewQueueError:
+            raise
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
+
+    def list_workers(self) -> dict[str, Any]:
+        columns = (
+            domain.worker_instances.c.id, domain.worker_instances.c.pod_name,
+            domain.worker_instances.c.status, domain.worker_instances.c.current_task_id,
+            domain.worker_instances.c.image_version, domain.worker_instances.c.last_heartbeat_at,
+            domain.worker_instances.c.started_at, domain.worker_instances.c.stopped_at,
+        )
+        try:
+            with self.engine.connect() as connection:
+                workers = [_jsonable(dict(row)) for row in connection.execute(
+                    select(*columns).order_by(domain.worker_instances.c.started_at, domain.worker_instances.c.id)
+                ).mappings()]
+                alive = sum(worker['status'] in {'starting', 'online', 'busy'} for worker in workers)
+                job_counts = dict(connection.execute(
+                    select(domain.review_jobs.c.status, func.count()).group_by(domain.review_jobs.c.status)
+                ).all())
+            return {
+                'alive': alive,
+                'idle': sum(worker['status'] == 'online' for worker in workers),
+                'busy': sum(worker['status'] == 'busy' for worker in workers),
+                'queued_jobs': job_counts.get('queued', 0),
+                'running_jobs': job_counts.get('running', 0) + job_counts.get('aggregating', 0),
+                'workers': workers,
+            }
+        except SQLAlchemyError as exc:
+            raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
 
     def claim(self, worker_id: str) -> dict[str, Any] | None:
         now = self._now()

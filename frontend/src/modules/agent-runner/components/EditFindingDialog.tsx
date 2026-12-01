@@ -8,6 +8,7 @@ interface EditFindingDialogProps {
   finding: Finding;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onRefresh: () => Promise<Finding | undefined>;
 }
 
 export function EditFindingDialog({
@@ -15,6 +16,7 @@ export function EditFindingDialog({
   finding,
   onClose,
   onSaved,
+  onRefresh,
 }: EditFindingDialogProps) {
   const [severity, setSeverity] = useState<Severity>(finding.severity);
   const [title, setTitle] = useState(finding.title);
@@ -24,12 +26,32 @@ export function EditFindingDialog({
   const [body, setBody] = useState(finding.body);
   const [suggestion, setSuggestion] = useState(finding.suggestion);
   const [reviewerNote, setReviewerNote] = useState(finding.reviewer_note ?? "");
+  const [translations, setTranslations] = useState(finding.translations ?? {});
   const [error, setError] = useState<string | null>(null);
+  const [etag, setEtag] = useState(finding.etag);
+  const [latestFinding, setLatestFinding] = useState<Finding | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const loadLatest = () => {
+    if (!latestFinding) return;
+    setSeverity(latestFinding.severity);
+    setTitle(latestFinding.title);
+    setPath(latestFinding.path);
+    setLine(String(latestFinding.line));
+    setSide(latestFinding.side);
+    setBody(latestFinding.body);
+    setSuggestion(latestFinding.suggestion);
+    setReviewerNote(latestFinding.reviewer_note ?? "");
+    setTranslations(latestFinding.translations ?? {});
+    setEtag(latestFinding.etag);
+    setLatestFinding(null);
+    setError(null);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setLatestFinding(null);
     const normalizedPath = path.trim();
     if (
       normalizedPath.startsWith("/") ||
@@ -53,14 +75,22 @@ export function EditFindingDialog({
       body: body.trim(),
       suggestion: suggestion.trim(),
       reviewer_note: reviewerNote.trim() || null,
+      translations: Object.fromEntries(Object.entries(translations).flatMap(([language, value]) => {
+        const translated = { title: value.title.trim(), body: value.body.trim(), suggestion: value.suggestion.trim() };
+        return translated.title && translated.body && translated.suggestion ? [[language, translated]] : [];
+      })),
     };
     setSaving(true);
     try {
-      await api.updateFinding(finding.id, update);
+      await api.updateFinding(finding.id, update, etag);
       await onSaved();
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save finding");
+      if (cause instanceof Error && "status" in cause && (cause.status === 409 || cause.status === 428)) {
+        setError(`${cause.message} Your draft is preserved with its original ETag. Compare the latest version before choosing which to keep.`);
+        setLatestFinding((await onRefresh()) ?? null);
+      }
     } finally {
       setSaving(false);
     }
@@ -152,8 +182,37 @@ export function EditFindingDialog({
               placeholder="Why is this finding valid or changed?"
             />
           </label>
+          {(["zh", "ko"] as const).map((language) => {
+            const value = translations[language] ?? { title: "", body: "", suggestion: "" };
+            const update = (field: "title" | "body" | "suggestion", next: string) =>
+              setTranslations((current) => ({ ...current, [language]: { ...value, [field]: next } }));
+            return (
+              <fieldset className="field field-span-2 translation-editor" key={language}>
+                <legend>{language === "zh" ? "简体中文 translation (required for approval)" : "한국어 translation (required for approval)"}</legend>
+                <label className="field"><span>Title</span><input aria-label={`${language} translation title`} value={value.title} onChange={(event) => update("title", event.target.value)} maxLength={200} /></label>
+                <label className="field"><span>Problem</span><textarea aria-label={`${language} translation problem`} rows={3} value={value.body} onChange={(event) => update("body", event.target.value)} maxLength={10000} /></label>
+                <label className="field"><span>Suggested fix</span><textarea aria-label={`${language} translation suggestion`} rows={3} value={value.suggestion} onChange={(event) => update("suggestion", event.target.value)} maxLength={10000} /></label>
+              </fieldset>
+            );
+          })}
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
+        {latestFinding && (
+          <section className="conflict-comparison" aria-label="Latest finding version">
+            <strong>Latest saved version</strong>
+            <h3>{latestFinding.title}</h3>
+            <p>{latestFinding.body}</p>
+            <p>{latestFinding.suggestion}</p>
+            <div className="modal-actions">
+              <button type="button" className="button button-secondary" onClick={() => setLatestFinding(null)}>
+                Keep my draft
+              </button>
+              <button type="button" className="button button-primary" onClick={loadLatest}>
+                Load latest version
+              </button>
+            </div>
+          </section>
+        )}
         <footer className="modal-actions">
           <button type="button" className="button button-secondary" onClick={onClose}>
             Cancel

@@ -352,6 +352,18 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .finding-section p { margin-top: 4px; color: #465267; font-size: 11px; line-height: 1.6; }
 .finding-section.suggestion { padding: 11px 12px; border-radius: 7px; background: #f7f9fc; }
 .finding-section.suggestion p { color: #526078; }
+.finding-evidence { display: grid; gap: 7px; margin-top: 7px; padding: 0; list-style: none; }
+.finding-evidence li { padding: 8px 10px; border-left: 2px solid #9d99eb; background: #f8f9fc; }
+.finding-evidence code { color: #6551b5; font-size: 10px; }
+.finding-evidence p { margin-top: 3px; }
+.finding-lineage { margin-top: 12px; color: #687386; font-size: 10px; }
+.finding-lineage summary { cursor: pointer; }
+.finding-lineage ul { display: grid; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
+.finding-lineage li { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 7px 9px; border-radius: 6px; background: #f7f9fc; }
+.finding-lineage p { flex-basis: 100%; margin-top: 0; }
+.terminal-state { margin-top: 12px; padding: 9px 10px; border-radius: 6px; color: #526078; background: #f3f5f8; font-size: 10px; line-height: 1.5; }
+.translation-editor { min-width: 0; margin: 0; padding: 12px; border: 1px solid #e3e6ee; border-radius: 8px; }
+.translation-editor legend { padding: 0 5px; color: #6551b5; font-size: 10px; font-weight: 600; }
 .reviewer-note { display: flex; gap: 8px; margin-top: 12px; padding: 10px 11px; border-radius: 7px; color: #6551b5; background: #f4f1ff; }
 .reviewer-note strong { font-size: 9px; }
 .reviewer-note p { margin-top: 3px; color: #746a9d; font-size: 10px; line-height: 1.5; }

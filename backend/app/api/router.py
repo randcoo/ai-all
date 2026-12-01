@@ -15,11 +15,11 @@ from app.modules.settings.router import router as settings_router
 
 api_router = APIRouter()
 api_router.include_router(audit_router)
+api_router.include_router(review_queue_router)
 api_router.include_router(agent_runner_router)
 api_router.include_router(final_finding_publication_router)
 api_router.include_router(synthesis_router)
 api_router.include_router(provider_execution_router)
-api_router.include_router(review_queue_router)
 api_router.include_router(model_profile_router)
 api_router.include_router(prompt_template_router)
 api_router.include_router(skill_bundle_router)

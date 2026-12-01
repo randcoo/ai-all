@@ -124,13 +124,23 @@ def create_job(
     )
 
 
+@router.get('/workspaces/{workspace_id}/review-jobs')
+def list_jobs(
+    workspace_id: str,
+    limit: int = 100,
+    _: None = Depends(require_api_key),
+    service: ReviewQueueService = Depends(get_review_queue_service),
+):
+    return {'jobs': service.list_jobs(workspace_id, limit)}
+
+
 @router.get('/review-jobs/{job_id}')
 def get_job(
     job_id: str,
     _: None = Depends(require_api_key),
     service: ReviewQueueService = Depends(get_review_queue_service),
 ):
-    return service.get_job(job_id)
+    return service.get_job_metadata(job_id)
 
 
 @router.get('/review-jobs/{job_id}/tasks')
@@ -140,6 +150,14 @@ def list_tasks(
     service: ReviewQueueService = Depends(get_review_queue_service),
 ):
     return service.list_tasks(job_id)
+
+
+@router.get('/admin/workers')
+def list_workers(
+    _: None = Depends(require_api_key),
+    service: ReviewQueueService = Depends(get_review_queue_service),
+):
+    return service.list_workers()
 
 
 @router.post('/workers/register')

@@ -84,6 +84,10 @@ export const findingCopy: Record<
     publishLanguage: string;
     requestChangesOnPr: string;
     fallback: string;
+    publishedTerminal: string;
+    publishingTerminal: string;
+    evidence: string;
+    sourceLineage: string;
   }
 > = {
   en: {
@@ -99,6 +103,10 @@ export const findingCopy: Record<
     publishLanguage: "Publish language",
     requestChangesOnPr: "Request changes on PR",
     fallback: "English fallback",
+    publishedTerminal: "Published inline comment. This Final Finding is read-only.",
+    publishingTerminal: "Publication is in progress. This Final Finding is temporarily read-only.",
+    evidence: "Evidence",
+    sourceLineage: "Source lineage",
   },
   zh: {
     problem: "问题",
@@ -113,6 +121,10 @@ export const findingCopy: Record<
     publishLanguage: "发布语言",
     requestChangesOnPr: "向 PR 请求修改",
     fallback: "暂无翻译，显示英文",
+    publishedTerminal: "已发布为 Inline 评论。此 Final Finding 为只读。",
+    publishingTerminal: "正在发布评论。此 Final Finding 暂时为只读。",
+    evidence: "证据",
+    sourceLineage: "来源链路",
   },
   ko: {
     problem: "문제",
@@ -127,6 +139,10 @@ export const findingCopy: Record<
     publishLanguage: "게시 언어",
     requestChangesOnPr: "PR에 변경 요청",
     fallback: "번역이 없어 영어로 표시",
+    publishedTerminal: "인라인 댓글로 게시되었습니다. 이 Final Finding은 읽기 전용입니다.",
+    publishingTerminal: "댓글을 게시하는 중입니다. 이 Final Finding은 일시적으로 읽기 전용입니다.",
+    evidence: "증거",
+    sourceLineage: "출처 lineage",
   },
 };
 

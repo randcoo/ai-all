@@ -148,6 +148,8 @@ npm run dev
 
 前端默认把 `/api` 代理到 `127.0.0.1:8000`。在 Console 中输入与后端一致的 `API_KEY` 即可访问真实 API。
 
+PostgreSQL 必须先由 Migrator 执行 `cd backend && DATABASE_URL='postgresql+psycopg://nexa_migrator:<password>@127.0.0.1:5432/ai_factory' alembic upgrade head`，Runtime 不会自动建表。Live Agent Runner 只展示 `VITE_WORKSPACE_ID` 对应 Workspace 的已有 Review Jobs，通过 API、GitHub 轮询或 Webhook 创建；没有 Job 时显示空状态，不回退到 SQLite 或 Demo 数据。编辑、批准、拒绝和发布都使用 canonical PostgreSQL Final Finding API；PATCH/Decision 携带当前 ETag，冲突时保留草稿并刷新最新版本。真实 Provider/GHES 执行与发布仍需单独配置有效凭据，本地 Console 验收不代表真实 GitHub 闭环。
+
 ### 3. 使用全局 Settings Console
 
 打开 `http://localhost:5173/#/settings`（生产静态控制台为 `http://localhost:8000/console#/settings`），在平台侧栏进入 **Settings**。Console 从 Registry 加载代码定义的 Setting 与 Feature Flag，支持 Global/Workspace 编辑、ETag 冲突恢复、override 删除、变更理由和配置快照。

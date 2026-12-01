@@ -4,7 +4,7 @@ import { Icon } from "../../../shared/components/Icon";
 import type { AgentRunnerApi, CreateReviewInput } from "../types";
 
 interface CreateReviewDialogProps {
-  api: AgentRunnerApi;
+  api: AgentRunnerApi & Required<Pick<AgentRunnerApi, "createReview">>;
   onClose: () => void;
   onCreated: () => Promise<void>;
 }

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 import app.core.security as security
 import app.modules.agent_runner.router as router
+import app.modules.agent_runner.review_queue_router as queue_router
 
 API_PREFIX = "/api/agent-runner/v1"
 
@@ -114,31 +115,28 @@ def test_admin_lists_jobs(monkeypatch) -> None:
 
 def test_admin_worker_status_reports_capacity_and_queue(monkeypatch) -> None:
     _disable_workers(monkeypatch)
-    monkeypatch.setattr(
-        router,
-        "list_jobs",
-        lambda: [
-            {"id": "job-1", "status": "queued"},
-            {"id": "job-2", "status": "running"},
-        ],
-    )
-    monkeypatch.setattr(
-        router,
-        "get_worker_status",
-        lambda: {
-            "configured": 2,
-            "alive": 2,
-            "idle": 1,
-            "busy": 1,
-            "workers": [],
-        },
-    )
 
-    with TestClient(main.app) as client:
-        response = client.get(
-            f"{API_PREFIX}/admin/workers",
-            headers={"X-API-Key": "test-key"},
-        )
+    class QueueService:
+        def list_workers(self):
+            return {
+                "configured": 2,
+                "alive": 2,
+                "idle": 1,
+                "busy": 1,
+                "queued_jobs": 1,
+                "running_jobs": 1,
+                "workers": [],
+            }
+
+    main.app.dependency_overrides[queue_router.get_review_queue_service] = QueueService
+    try:
+        with TestClient(main.app) as client:
+            response = client.get(
+                f"{API_PREFIX}/admin/workers",
+                headers={"X-API-Key": "test-key"},
+            )
+    finally:
+        main.app.dependency_overrides.clear()
 
     assert response.status_code == 200
     assert response.json()["configured"] == 2

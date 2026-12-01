@@ -98,8 +98,24 @@ def test_review_queue_api_with_postgresql(monkeypatch, migrated_database) -> Non
                 'head_sha': 'b' * 40, 'plan_id': plan.json()['id'], 'diff': 'diff',
             }, headers=headers)
             assert job.status_code == 200
+            job_id = job.json()['id']
+            jobs = client.get(f'{PREFIX}/workspaces/{workspace_id}/review-jobs', headers=headers)
+            assert jobs.status_code == 200
+            assert jobs.json()['jobs'][0]['id'] == job_id
+            assert jobs.json()['jobs'][0]['repository'] == 'example/repository'
+            assert 'request_snapshot' not in jobs.json()['jobs'][0]
+            detail = client.get(f'{PREFIX}/review-jobs/{job_id}', headers=headers)
+            assert detail.status_code == 200
+            assert detail.json()['repository'] == 'example/repository'
+            assert detail.json()['finding_count'] == 0
+            assert 'request_snapshot' not in detail.json()
+            assert 'config_snapshot' not in detail.json()
 
             worker = client.post(f'{PREFIX}/workers/register', json={'pod_name': 'queue-api-pod', 'worker_profile_id': worker_profile_id, 'image_version': 'image-1'}, headers=headers)
+            workers = client.get(f'{PREFIX}/admin/workers', headers=headers)
+            assert workers.status_code == 200
+            assert 'configured' not in workers.json()
+            assert any(item['pod_name'] == 'queue-api-pod' for item in workers.json()['workers'])
             claimed = client.post(f'{PREFIX}/workers/{worker.json()["id"]}/claim', headers=headers)
             assert claimed.status_code == 200
             task_id = claimed.json()['id']

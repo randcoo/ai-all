@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, SeverityBadge, StatusBadge } from "../../../shared/components/Badge";
 import { Icon } from "../../../shared/components/Icon";
 import { CreateReviewDialog } from "../components/CreateReviewDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EditFindingDialog } from "../components/EditFindingDialog";
 import { FindingCard } from "../components/FindingCard";
+import { AgentRunnerApiError } from "../../../shared/api/client";
 import { findingCopy, languageLabels } from "../i18n";
 import {
   formatDate,
@@ -30,13 +31,25 @@ interface ConfirmationAction {
   run: () => Promise<void>;
 }
 
+function errorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof AgentRunnerApiError) {
+    return `${cause.detail} (${cause.code}, HTTP ${cause.status})`;
+  }
+  return cause instanceof Error ? cause.message : fallback;
+}
+
+function isConflict(cause: unknown): boolean {
+  return cause instanceof AgentRunnerApiError && (cause.status === 409 || cause.status === 428);
+}
+
 interface AgentRunnerPageProps {
   api: AgentRunnerApi;
   demo: boolean;
   reviewEnabled?: boolean;
+  masterEnabled?: boolean;
 }
 
-export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunnerPageProps) {
+export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled = true }: AgentRunnerPageProps) {
   const [jobs, setJobs] = useState<ReviewJob[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ReviewJobDetail | null>(null);
@@ -56,6 +69,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
   const [publishLanguage, setPublishLanguage] = useState<ReviewLanguage>("en");
   const [workerStatus, setWorkerStatus] = useState<WorkerPoolStatus | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationAction | null>(null);
+  const detailRequest = useRef(0);
 
   const loadJobs = useCallback(
     async (silent = false) => {
@@ -70,7 +84,9 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
             : data[0]?.id ?? null,
         );
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not load reviews");
+        setJobs([]);
+        setDetail(null);
+        setError(errorMessage(cause, "Could not load reviews"));
       } finally {
         if (!silent) setLoading(false);
       }
@@ -80,13 +96,18 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
 
   const loadDetail = useCallback(
     async (jobId: string, silent = false) => {
+      const request = ++detailRequest.current;
       if (!silent) setDetailLoading(true);
       try {
-        setDetail(await api.getJob(jobId));
+        const latest = await api.getJob(jobId);
+        if (request === detailRequest.current) setDetail(latest);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not load review");
+        if (request !== detailRequest.current) return;
+        setDetail(null);
+        setEditing(null);
+        setError(errorMessage(cause, "Could not load review"));
       } finally {
-        if (!silent) setDetailLoading(false);
+        if (!silent && request === detailRequest.current) setDetailLoading(false);
       }
     },
     [api],
@@ -113,12 +134,13 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
   }, [loadWorkerStatus]);
 
   useEffect(() => {
+    setDetail(null);
+    setEditing(null);
     if (selectedId) void loadDetail(selectedId);
-    else setDetail(null);
   }, [selectedId, loadDetail]);
 
   const hasActiveJobs = jobs.some(
-    (item) => item.status === "queued" || item.status === "running",
+    (item) => item.status === "queued" || item.status === "running" || item.status === "aggregating",
   );
   useEffect(() => {
     if (!hasActiveJobs) return;
@@ -174,7 +196,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
     setBusyFinding(finding.id);
     setError(null);
     try {
-      await api.decideFinding(finding.id, decision);
+      await api.decideFinding(finding.id, decision, undefined, finding.etag);
       setNotice(
         decision === "request_changes"
           ? "Changes requested."
@@ -182,7 +204,13 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
       );
       await refreshAll();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update finding");
+      const message = errorMessage(cause, "Could not update finding");
+      if (isConflict(cause)) {
+        await refreshAll();
+        setError(`${message} Latest version loaded. Review it before retrying the decision.`);
+      } else {
+        setError(message);
+      }
     } finally {
       setBusyFinding(null);
     }
@@ -208,7 +236,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
           );
           await refreshAll();
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Could not publish findings");
+          setError(errorMessage(cause, "Could not publish findings"));
         } finally {
           setPublishing(false);
         }
@@ -231,7 +259,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
           );
           await refreshAll();
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Could not publish finding");
+          setError(errorMessage(cause, "Could not publish finding"));
         } finally {
           setBusyFinding(null);
         }
@@ -257,7 +285,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
           );
           await refreshAll();
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Could not request changes");
+          setError(errorMessage(cause, "Could not request changes"));
         } finally {
           setPublishing(false);
         }
@@ -282,14 +310,19 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
           <p>Structured agent findings with a human approval gate.</p>
         </div>
         <div className="page-header-actions">
-          <button className="button button-secondary" onClick={() => void loadJobs()}>
+          <button className="button button-secondary" onClick={() => void refreshAll()}>
             <Icon name="refresh" size={16} className={loading ? "spin" : ""} />
             Refresh
           </button>
+          {demo && api.createReview && (
           <button className="button button-primary" disabled={!reviewEnabled} onClick={() => setCreateOpen(true)}>
             <Icon name="plus" size={16} />
             New review
           </button>
+          )}
+          {!demo && (
+            <span className="muted">Reviews are created through the API, GitHub polling, or Webhooks.</span>
+          )}
         </div>
       </header>
 
@@ -304,6 +337,11 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
         </div>
       )}
 
+      {!masterEnabled && (
+        <div className="page-notice" role="status">
+          Agent Runner is disabled. Existing Jobs and Findings remain available; enable the module in Settings to create or execute new Reviews.
+        </div>
+      )}
       {!reviewEnabled && (
         <div className="page-notice" role="status">
           Review execution is disabled. Existing Jobs and Findings remain available; enable the Review Feature Flag in Settings to create a new Review.
@@ -360,7 +398,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
             <span className="worker-status-icon"><Icon name="bot" size={17} /></span>
             <div>
               <strong>Review workers</strong>
-              <span>{workerStatus.alive}/{workerStatus.configured} online</span>
+              <span>{workerStatus.configured === undefined ? `${workerStatus.alive} online` : `${workerStatus.alive}/${workerStatus.configured} online`}</span>
             </div>
           </div>
           <div className="worker-metrics">
@@ -411,8 +449,10 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
               <option value="all">All statuses</option>
               <option value="queued">Queued</option>
               <option value="running">Running</option>
+              <option value="aggregating">Aggregating</option>
               <option value="completed">Completed</option>
               <option value="failed">Failed</option>
+              <option value="partial_failed">Partially failed</option>
             </select>
           </div>
 
@@ -422,7 +462,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
               <div className="list-empty">
                 <Icon name="search" size={22} />
                 <strong>No matching reviews</strong>
-                <span>Try another search or create a new review.</span>
+                <span>{demo ? "Try another search or create a new review." : "Reviews appear here after the API, GitHub polling, or Webhooks creates a PostgreSQL Review Job."}</span>
               </div>
             )}
             {filteredJobs.map((item) => (
@@ -550,21 +590,21 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
                 </div>
               </header>
 
-              {detail.status === "running" || detail.status === "queued" ? (
+              {detail.status === "running" || detail.status === "queued" || detail.status === "aggregating" ? (
                 <div className="progress-card">
                   <span className="spinner" />
                   <div>
-                    <strong>{detail.status === "queued" ? "Waiting for a worker" : "Qoder is reviewing this PR"}</strong>
+                    <strong>{detail.status === "queued" ? "Waiting for a worker" : detail.status === "aggregating" ? "Synthesis is validating findings" : "Reviewers are inspecting this PR"}</strong>
                     <p>Cloning the PR head, inspecting the diff, and validating structured output.</p>
                   </div>
-                  <Badge tone="info">Attempt {detail.attempts}</Badge>
+                  <Badge tone="info">{detail.status.replaceAll("_", " ")}</Badge>
                 </div>
               ) : null}
 
-              {detail.status === "failed" && (
+              {(detail.status === "failed" || detail.status === "partial_failed") && (
                 <div className="detail-error" role="alert">
                   <Icon name="alert" size={19} />
-                  <div><strong>Review failed</strong><p>{detail.error}</p></div>
+                  <div><strong>{detail.status === "partial_failed" ? "Review partially failed" : "Review failed"}</strong><p>{detail.error ?? "One or more required Review Tasks failed. Existing Findings remain available for human review."}</p></div>
                 </div>
               )}
 
@@ -683,9 +723,9 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
         />
       )}
 
-      {createOpen && (
+      {createOpen && api.createReview && (
         <CreateReviewDialog
-          api={api}
+          api={{ ...api, createReview: api.createReview }}
           onClose={() => setCreateOpen(false)}
           onCreated={refreshAll}
         />
@@ -696,6 +736,10 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true }: AgentRunner
           finding={editing}
           onClose={() => setEditing(null)}
           onSaved={refreshAll}
+          onRefresh={async () => {
+            const latest = await api.getJob(editing.job_id);
+            return latest.findings.find((item) => item.id === editing.id);
+          }}
         />
       )}
     </div>

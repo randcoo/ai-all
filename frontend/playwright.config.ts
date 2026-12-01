@@ -18,6 +18,7 @@ export default defineConfig({
     timeout: 30_000,
     env: {
       VITE_WORKSPACE_ID: "0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d40",
+      VITE_API_BASE_URL: process.env.VITE_API_BASE_URL ?? "",
     },
   },
 });

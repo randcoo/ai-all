@@ -49,9 +49,9 @@ export default function App() {
       session?.mode === "demo"
         ? createDemoApi()
         : session
-          ? createAgentRunnerApi(session.apiKey)
+          ? createAgentRunnerApi(session.apiKey, workspaceId)
           : null,
-    [session],
+    [session, workspaceId],
   );
   const settingsApi = useMemo(
     () => session?.mode === "demo"
@@ -135,9 +135,7 @@ export default function App() {
       : !configuration.masterEnabled
         ? "Enable the Agent Runner feature in Settings to use Reviews, Workers, and Findings."
         : "Enable Review execution in Settings to create and run PR Reviews.";
-  const showSetupGate = route === "agent-runner" && (
-    configurationStatus !== "ready" || !configuration.masterEnabled
-  );
+  const showSetupGate = route === "agent-runner" && configurationStatus !== "ready";
   const missingWorkspace = session.mode === "live" && !workspaceId;
 
   return (
@@ -179,7 +177,7 @@ export default function App() {
           </div>
         </section>
       ) : (
-        <AgentRunnerPage api={api} demo={session.mode === "demo"} reviewEnabled={configuration.reviewEnabled} />
+        <AgentRunnerPage api={api} demo={session.mode === "demo"} reviewEnabled={configuration.reviewEnabled && configuration.masterEnabled} masterEnabled={configuration.masterEnabled} />
       )}
     </PlatformShell>
   );

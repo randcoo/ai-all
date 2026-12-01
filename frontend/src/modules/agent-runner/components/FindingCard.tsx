@@ -81,6 +81,43 @@ export function FindingCard({
         </div>
       )}
 
+      {readOnly && (
+        <p className="terminal-state">
+          {finding.status === "published"
+            ? copy.publishedTerminal
+            : copy.publishingTerminal}
+        </p>
+      )}
+
+      {finding.evidence && finding.evidence.length > 0 && (
+        <div className="finding-section">
+          <span className="finding-label">{copy.evidence}</span>
+          <ul className="finding-evidence">
+            {finding.evidence.map((item) => (
+              <li key={item.excerpt_id}>
+                <code>{item.path}:{item.start_line}-{item.end_line}</code>
+                <p>{item.explanation}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {finding.sources && finding.sources.length > 0 && (
+        <details className="finding-lineage">
+          <summary>{copy.sourceLineage} ({finding.sources.length})</summary>
+          <ul>
+            {finding.sources.map((source) => (
+              <li key={source.task_finding_id}>
+                <code>{source.task_finding_id.slice(0, 12)}</code>
+                <span>{source.decision}</span>
+                {source.rationale && <p>{source.rationale}</p>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <footer className="finding-actions">
         <span className="finding-status-text">
           {findingStatusLabelsByLanguage[language][finding.status]}
