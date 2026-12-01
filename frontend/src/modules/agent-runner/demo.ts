@@ -3,6 +3,7 @@ import type {
   CreateReviewInput,
   Finding,
   FindingStatus,
+  RemediationRun,
   ReviewJob,
   ReviewJobDetail,
   ReviewStatus,
@@ -263,6 +264,7 @@ function syncJob(value: ReviewJobDetail): ReviewJobDetail {
 
 export function createDemoApi(): AgentRunnerApi {
   let jobs = seedJobs().map(syncJob);
+  let remediationRuns: RemediationRun[] = [];
 
   const findJob = (jobId: string) => {
     const value = jobs.find((item) => item.id === jobId);
@@ -385,5 +387,49 @@ export function createDemoApi(): AgentRunnerApi {
         already_requested: false,
       };
     },
+    startRemediation: async (jobId, requiredChecks) => {
+      const existing = remediationRuns.find((run) => run.job_id === jobId);
+      if (existing) return clone(existing);
+      const parent = findJob(jobId);
+      const now = new Date().toISOString();
+      const run: RemediationRun = {
+        id: crypto.randomUUID(),
+        workspace_id: "demo-workspace",
+        job_id: jobId,
+        actor_user_id: "demo-user",
+        max_rounds: 2,
+        round_count: 1,
+        status: "awaiting_checks",
+        findings_snapshot: parent.findings.map((finding) => ({
+          id: finding.id,
+          severity: finding.severity,
+          title: finding.title,
+          path: finding.path,
+          line: finding.line,
+          status: finding.status,
+        })),
+        base_branch: parent.request.base_branch,
+        source_head_sha: parent.request.head_sha ?? "0".repeat(40),
+        head_sha: "a".repeat(40),
+        branch_name: `nexa/remediation/${crypto.randomUUID()}`,
+        pr_number: 4200 + remediationRuns.length,
+        pr_url: `https://github.com/${parent.request.repository}/pull/${4200 + remediationRuns.length}`,
+        required_checks: [...requiredChecks],
+        worker_name: null,
+        lease_expires_at: null,
+        error: null,
+        merged_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      remediationRuns = [run, ...remediationRuns];
+      return clone(run);
+    },
+    getRemediation: async (runId) => {
+      const run = remediationRuns.find((item) => item.id === runId);
+      if (!run) throw new Error("Remediation run not found");
+      return clone(run);
+    },
+    listRemediation: async (jobId) => clone(remediationRuns.filter((run) => run.job_id === jobId)),
   };
 }

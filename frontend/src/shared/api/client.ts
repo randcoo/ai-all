@@ -4,6 +4,7 @@ import type {
   FindingUpdate,
   JobStatus,
   PublishResult,
+  RemediationRun,
   ReviewJob,
   ReviewJobDetail,
   ReviewLanguage,
@@ -290,5 +291,15 @@ export function createAgentRunnerApi(apiKey: string, workspaceId?: string): Agen
         method: "POST",
         body: JSON.stringify({ language }),
       }),
+    startRemediation: (jobId, requiredChecks) =>
+      request<RemediationRun>(apiKey, `/review-jobs/${encodeURIComponent(jobId)}/remediation`, {
+        method: "POST",
+        body: JSON.stringify({ required_checks: requiredChecks }),
+      }),
+    getRemediation: (runId) =>
+      request<RemediationRun>(apiKey, `/remediation-runs/${encodeURIComponent(runId)}`),
+    listRemediation: (jobId) =>
+      request<{ runs: RemediationRun[] }>(apiKey, `/review-jobs/${encodeURIComponent(jobId)}/remediation`)
+        .then((payload) => payload.runs),
   };
 }

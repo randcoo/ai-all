@@ -158,6 +158,55 @@ export interface WorkerPoolStatus {
   workers: WorkerStatus[];
 }
 
+/** Canonical remediation run states mirrored from the PostgreSQL state machine. */
+export type RemediationStatus =
+  | "queued"
+  | "running"
+  | "awaiting_review"
+  | "awaiting_checks"
+  | "blocked"
+  | "merged"
+  | "failed";
+
+/**
+ * A findings-driven remediation run: Nexa opens a PR against the automation-created
+ * source PR, reviews it, waits for required checks, and merges. Humans never need to
+ * approve the individual fixes; the merge is gated on CI plus the round limit.
+ */
+export interface RemediationRun {
+  id: string;
+  workspace_id: string;
+  job_id: string;
+  actor_user_id: string;
+  max_rounds: number;
+  round_count: number;
+  status: RemediationStatus;
+  findings_snapshot: FindingSummary[] | null;
+  base_branch: string;
+  source_head_sha: string;
+  head_sha: string | null;
+  branch_name: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  required_checks: string[] | null;
+  worker_name: string | null;
+  lease_expires_at: string | null;
+  error: string | null;
+  merged_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Subset of a Finding captured in a remediation snapshot. */
+export interface FindingSummary {
+  id: string;
+  severity: Severity;
+  title: string;
+  path: string;
+  line: number;
+  status: FindingStatus;
+}
+
 export interface AgentRunnerApi {
   listJobs(): Promise<ReviewJob[]>;
   getWorkerStatus(): Promise<WorkerPoolStatus>;
@@ -180,4 +229,9 @@ export interface AgentRunnerApi {
     fallback: "self_authored_comment" | null;
     already_requested: boolean;
   }>;
+
+  /** Start (or return the existing) remediation run for an automation-created Job. */
+  startRemediation(jobId: string, requiredChecks: string[]): Promise<RemediationRun>;
+  getRemediation(runId: string): Promise<RemediationRun>;
+  listRemediation(jobId: string): Promise<RemediationRun[]>;
 }

@@ -17,6 +17,7 @@ import {
 import type {
   AgentRunnerApi,
   Finding,
+  RemediationRun,
   ReviewJob,
   ReviewJobDetail,
   ReviewLanguage,
@@ -68,6 +69,9 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled
   const [findingLanguage, setFindingLanguage] = useState<ReviewLanguage>("en");
   const [publishLanguage, setPublishLanguage] = useState<ReviewLanguage>("en");
   const [workerStatus, setWorkerStatus] = useState<WorkerPoolStatus | null>(null);
+  const [remediation, setRemediation] = useState<RemediationRun[]>([]);
+  const [remediationChecks, setRemediationChecks] = useState("ci");
+  const [remediationBusy, setRemediationBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<ConfirmationAction | null>(null);
   const detailRequest = useRef(0);
 
@@ -118,8 +122,7 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled
       setWorkerStatus(await api.getWorkerStatus());
     } catch {
       setWorkerStatus(null);
-    }
-  }, [api]);
+    }  }, [api]);
 
   useEffect(() => {
     void loadJobs();
@@ -136,8 +139,25 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled
   useEffect(() => {
     setDetail(null);
     setEditing(null);
+    setRemediation([]);
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    let cancelled = false;
+    api
+      .listRemediation(selectedId)
+      .then((runs) => {
+        if (!cancelled) setRemediation(runs);
+      })
+      .catch(() => {
+        if (!cancelled) setRemediation([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, selectedId, detail?.status]);
 
   const hasActiveJobs = jobs.some(
     (item) => item.status === "queued" || item.status === "running" || item.status === "aggregating",
@@ -291,6 +311,29 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled
         }
       },
     });
+  };
+
+  const startRemediation = async () => {
+    if (!detail) return;
+    const checks = remediationChecks
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (checks.length === 0) {
+      setError("Add at least one required check name before starting remediation.");
+      return;
+    }
+    setRemediationBusy(true);
+    setError(null);
+    try {
+      const run = await api.startRemediation(detail.id, checks);
+      setRemediation((current) => [run, ...current.filter((item) => item.id !== run.id)]);
+      setNotice("Remediation run queued. Nexa will open a fix PR and wait for required checks.");
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not start remediation"));
+    } finally {
+      setRemediationBusy(false);
+    }
   };
 
   const stats = {
@@ -704,6 +747,77 @@ export function AgentRunnerPage({ api, demo, reviewEnabled = true, masterEnabled
                   <pre>{detail.raw_output}</pre>
                 </details>
               )}
+
+              <section className="remediation-panel" aria-label="Findings remediation">
+                <div className="findings-header">
+                  <div>
+                    <h3>Remediation</h3>
+                    <span>
+                      Open a Nexa fix PR against automation-created pull requests, re-review it, and merge once the
+                      required checks pass. Rounds are capped at two.
+                    </span>
+                  </div>
+                </div>
+                {remediation.length === 0 ? (
+                  <div className="findings-empty">
+                    <Icon name="bot" size={22} />
+                    <strong>No remediation run</strong>
+                    <span>
+                      {detail.request.source === "github_poll"
+                        ? "Start a remediation run once this review is complete."
+                        : "Only automation-created pull requests are eligible for remediation."}
+                    </span>
+                    {detail.status === "completed" && (
+                      <div className="remediation-start">
+                        <label>
+                          <span>Required checks</span>
+                          <input
+                            aria-label="Required check names"
+                            value={remediationChecks}
+                            onChange={(event) => setRemediationChecks(event.target.value)}
+                            placeholder="ci, lint"
+                          />
+                        </label>
+                        <button
+                          className="button button-secondary"
+                          onClick={() => void startRemediation()}
+                          disabled={remediationBusy}
+                        >
+                          <Icon name="bot" size={15} />
+                          Start remediation
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <ul className="remediation-list">
+                    {remediation.map((run) => (
+                      <li key={run.id} className="remediation-run">
+                        <div className="remediation-run-head">
+                          <Badge tone={run.status === "merged" ? "success" : run.status === "failed" ? "danger" : "info"}>
+                            {run.status.replaceAll("_", " ")}
+                          </Badge>
+                          <span className="muted">
+                            Round {run.round_count} of {run.max_rounds}
+                          </span>
+                          {run.pr_url && (
+                            <a href={run.pr_url} target="_blank" rel="noreferrer">
+                              Open remediation PR <Icon name="external" size={12} />
+                            </a>
+                          )}
+                        </div>
+                        <div className="remediation-run-meta">
+                          {run.required_checks?.length ? (
+                            <span>Required checks: {run.required_checks.join(", ")}</span>
+                          ) : null}
+                          {run.error && <span className="error-text">{run.error}</span>}
+                          {run.merged_at && <span>Merged {formatDate(run.merged_at)}</span>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             </>
           )}
         </section>
