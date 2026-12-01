@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, delete, insert, select, update
+from sqlalchemy import and_, delete, insert, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -12,6 +12,16 @@ from app.db import schema as domain
 from app.modules.settings.definitions import REGISTRY, FeatureFlagDefinition, SettingDefinition
 from app.modules.settings.errors import SettingsError
 from app.modules.settings.validation import validate_value
+
+
+EXECUTION_GATE_LOCK_NAMESPACE = 0x4E455841
+EXECUTION_GATE_LOCK_ID = 2
+
+
+def _lock_execution_gates(connection) -> None:
+    connection.execute(text(
+        "SELECT pg_advisory_xact_lock(:namespace, :lock_id)"
+    ), {"namespace": EXECUTION_GATE_LOCK_NAMESPACE, "lock_id": EXECUTION_GATE_LOCK_ID})
 
 
 def _now() -> datetime:
@@ -204,6 +214,8 @@ class SettingsService:
 
         try:
             with self.engine.begin() as connection:
+                if key == "platform.feature.agent_runner.enabled":
+                    _lock_execution_gates(connection)
                 if workspace_id:
                     self._workspace_exists(connection, workspace_id)
                 row = self._setting_row(connection, definition, workspace_id, lock=True)
@@ -249,6 +261,8 @@ class SettingsService:
             raise SettingsError(428, "settings.precondition_required", "If-Match is required")
         try:
             with self.engine.begin() as connection:
+                if key == "platform.feature.agent_runner.enabled":
+                    _lock_execution_gates(connection)
                 if workspace_id:
                     self._workspace_exists(connection, workspace_id)
                 row = self._setting_row(connection, definition, workspace_id, lock=True)
@@ -360,6 +374,8 @@ class SettingsService:
             raise SettingsError(400, "feature_flag.schema_violation", "workspace_id is required for Workspace scope")
         try:
             with self.engine.begin() as connection:
+                if code in {"agent_runner.review.enabled", "agent_runner.synthesis.enabled"}:
+                    _lock_execution_gates(connection)
                 if workspace_id:
                     self._workspace_exists(connection, workspace_id)
                 row = self._flag_row(connection, definition, workspace_id, lock=True)

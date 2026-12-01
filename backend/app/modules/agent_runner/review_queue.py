@@ -139,15 +139,21 @@ class ReviewQueueService:
         return {'id': str(item_id), 'plan_id': plan_id, 'role': role, 'required': required, 'order': order}
 
     def create_job(self, workspace_id: str, repository_id: str, pr_number: int, base_branch: str, head_sha: str, plan_id: str, creator_user_id: str, diff: str, mode: str = 'standard', custom_prompt: str | None = None, source: str = 'api', request_id: str | None = None, pr_title: str = '', pr_body: str = '') -> dict[str, Any]:
+        try:
+            with self.gates.execution_guard(workspace_id, require_review=True) as gate_snapshot:
+                return self._create_job(
+                    workspace_id, repository_id, pr_number, base_branch, head_sha, plan_id,
+                    creator_user_id, diff, mode, custom_prompt, source, request_id,
+                    pr_title, pr_body, gate_snapshot=gate_snapshot,
+                )
+        except FeatureGateError as exc:
+            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
+
+    def _create_job(self, workspace_id: str, repository_id: str, pr_number: int, base_branch: str, head_sha: str, plan_id: str, creator_user_id: str, diff: str, mode: str = 'standard', custom_prompt: str | None = None, source: str = 'api', request_id: str | None = None, pr_title: str = '', pr_body: str = '', gate_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
         if type(pr_number) is not int or pr_number <= 0 or len(head_sha) != 40 or any(char not in '0123456789abcdef' for char in head_sha):
             raise ReviewQueueError(400, 'review_job.request_invalid', 'PR number or Head SHA is invalid')
         if not isinstance(diff, str):
             raise ReviewQueueError(400, 'review_job.request_invalid', 'diff must be a string')
-        try:
-            self.gates.require_review(workspace_id)
-            gate_snapshot = self.gates.review_snapshot(workspace_id)
-        except FeatureGateError as exc:
-            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
         job_id = uuid4()
         now = self._now()
         try:
@@ -358,13 +364,11 @@ class ReviewQueueService:
         now = self._now()
         task_id = None
         try:
-            allowed_workspaces = self.gates.claimable_workspace_ids()
-        except FeatureGateError as exc:
-            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
-        if not allowed_workspaces:
-            return None
-        try:
             with self.engine.begin() as connection:
+                self.gates.lock(connection)
+                allowed_workspaces = self.gates.claimable_workspace_ids(connection=connection)
+                if not allowed_workspaces:
+                    return None
                 worker = connection.execute(select(domain.worker_instances).where(
                     domain.worker_instances.c.id == worker_id,
                 ).with_for_update()).mappings().first()
@@ -401,6 +405,8 @@ class ReviewQueueService:
                     domain.review_jobs.c.id == task['job_id'], domain.review_jobs.c.status == 'queued',
                 ).values(status='running', started_at=now, updated_at=now))
                 self._audit(connection, 'review_task.claimed', 'review_task', task_id, metadata={'request_id': str(worker_id), 'attempt_number': attempt_number})
+        except FeatureGateError as exc:
+            raise ReviewQueueError(exc.status, exc.code, exc.detail) from exc
         except SQLAlchemyError as exc:
             raise ReviewQueueError(503, 'review_queue.storage_unavailable', 'Review queue storage is unavailable') from exc
         return self.get_task(task_id) if task_id else None

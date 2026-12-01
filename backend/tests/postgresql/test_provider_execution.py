@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, delete, text, update
 
 from app.db import schema as domain
+from app.modules.agent_runner.feature_gates import FeatureGateError, FeatureGateService
 from app.modules.agent_runner.provider_execution import ProviderExecutionError, ProviderExecutionService
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
 from app.modules.provider_credentials.kek import LocalKekProvider
@@ -213,6 +214,50 @@ def test_disabled_review_fails_before_provider_call(migrated_database, tmp_path:
     assert queue.get_task(task["id"])["status"] == "failed"
     home_root = executor.work_root / "provider-homes"
     assert not home_root.exists() or list(home_root.iterdir()) == []
+    engine.dispose()
+
+
+def test_review_disabled_during_preparation_prevents_provider_call(migrated_database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = create_engine(migrated_database)
+    adapter = FakeAdapter(json_review())
+    queue, credentials, job, worker, task, repository, executor = _execution_setup(engine, tmp_path, adapter)
+    original_prompt = executor._prompt
+
+    def disable_during_prompt(*args, **kwargs):
+        prompt = original_prompt(*args, **kwargs)
+        settings = SettingsService(engine)
+        state = settings.resolve_flag("agent_runner.review.enabled", job["workspace_id"], "owner")
+        settings.set_flag(
+            "workspace", job["workspace_id"], "agent_runner.review.enabled", False,
+            "disable during preparation", state["etag"], "owner",
+        )
+        return prompt
+
+    monkeypatch.setattr(executor, "_prompt", disable_during_prompt)
+    with pytest.raises(ProviderExecutionError) as caught:
+        executor.execute(task["id"], worker["id"], repository)
+    assert caught.value.code == "feature_flag.review_disabled"
+    assert adapter.calls == 0
+    engine.dispose()
+
+
+def test_gate_storage_outage_is_transient(migrated_database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = create_engine(migrated_database)
+    adapter = FakeAdapter(json_review())
+    queue, credentials, job, worker, task, repository, executor = _execution_setup(engine, tmp_path, adapter)
+
+    def unavailable(*args, **kwargs):
+        raise FeatureGateError(503, "feature_gates.unavailable", "storage unavailable")
+
+    monkeypatch.setattr(FeatureGateService, "review_snapshot", unavailable)
+    with pytest.raises(ProviderExecutionError) as caught:
+        executor.execute(task["id"], worker["id"], repository)
+    assert caught.value.code == "feature_gates.unavailable"
+    failed = queue.get_task(task["id"])
+    assert failed["status"] == "queued"
+    assert failed["last_error_class"] == "transient"
+    assert failed["auto_retry_remaining"] == 2
+    assert adapter.calls == 0
     engine.dispose()
 
 

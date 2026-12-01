@@ -652,10 +652,13 @@ class ReviewSynthesisService:
             })
 
     def _require_synthesis_gate(self, job_id: str) -> None:
-        with self.engine.connect() as connection:
-            workspace_id = connection.execute(
-                select(domain.review_jobs.c.workspace_id).where(domain.review_jobs.c.id == job_id)
-            ).scalar_one_or_none()
+        try:
+            with self.engine.connect() as connection:
+                workspace_id = connection.execute(
+                    select(domain.review_jobs.c.workspace_id).where(domain.review_jobs.c.id == job_id)
+                ).scalar_one_or_none()
+        except SQLAlchemyError as exc:
+            raise SynthesisError(503, "synthesis.storage_unavailable", "Synthesis storage is unavailable") from exc
         if workspace_id is None:
             raise SynthesisError(404, "synthesis.job_not_found", "Review Job not found")
         try:

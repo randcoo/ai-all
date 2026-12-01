@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import create_engine, delete, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db import schema as domain
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
@@ -236,6 +237,23 @@ def test_disabled_gate_prevents_synthesis_run(migrated_database, tmp_path: Path,
     assert caught.value.code == code
     assert adapter.calls == 0
     assert service.list_runs(job["id"]) == []
+    engine.dispose()
+
+
+def test_synthesis_gate_lookup_maps_storage_outage(migrated_database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = _engine(migrated_database)
+    adapter = FakeAdapter({})
+    service, queue, credentials, ids, job, worker, repository, finding_id, final_id = _setup_synthesis(engine, tmp_path, adapter)
+
+    def unavailable():
+        raise SQLAlchemyError("database unavailable")
+
+    monkeypatch.setattr(engine, "connect", unavailable)
+    with pytest.raises(SynthesisError) as caught:
+        service.synthesize(job["id"], ids["model"], ids["prompt_version"], repository)
+    assert caught.value.status == 503
+    assert caught.value.code == "synthesis.storage_unavailable"
+    assert adapter.calls == 0
     engine.dispose()
 
 

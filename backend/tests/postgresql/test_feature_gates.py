@@ -1,8 +1,8 @@
 import pytest
 from sqlalchemy import create_engine, text
 
+from app.modules.agent_runner.feature_gates import FeatureGateError, FeatureGateService
 from app.modules.agent_runner.review_queue import ReviewQueueError, ReviewQueueService
-from app.modules.settings.errors import SettingsError
 from app.modules.settings.service import SettingsService
 from test_review_queue import _create_job, _setup
 
@@ -117,10 +117,9 @@ def test_settings_outage_fails_closed(migrated_database, monkeypatch: pytest.Mon
     ids = _setup(engine, queue)
 
     def unavailable(*args, **kwargs):
-        raise SettingsError(503, "settings.unavailable", "storage unavailable")
+        raise FeatureGateError(503, "feature_gates.unavailable", "storage unavailable")
 
-    monkeypatch.setattr(SettingsService, "resolve_flag", unavailable)
-    monkeypatch.setattr(SettingsService, "resolve_setting", unavailable)
+    monkeypatch.setattr(FeatureGateService, "_snapshot", unavailable)
     with pytest.raises(ReviewQueueError) as caught:
         _create_job(queue, ids)
     assert caught.value.status == 503

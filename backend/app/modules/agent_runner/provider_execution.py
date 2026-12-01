@@ -562,6 +562,10 @@ class ProviderExecutionService:
                         output_schema_path=home / "review_schema.json",
                         stop_event=stop_event,
                     )
+                    try:
+                        self.gates.require_review(task["workspace_id"])
+                    except FeatureGateError as exc:
+                        raise ProviderExecutionError(exc.status, exc.code, exc.detail) from exc
                     raw_output = adapter.run(request)
             finally:
                 stop_heartbeat.set()
@@ -606,7 +610,7 @@ class ProviderExecutionService:
             self.queue.fail(
                 task_id,
                 worker_id,
-                "permanent" if exc.status in {400, 401, 403, 409, 502, 503} else "transient",
+                "permanent" if exc.status in {400, 401, 403, 409, 502, 503} and exc.code != "feature_gates.unavailable" else "transient",
                 exc.code,
             )
             self._audit(
