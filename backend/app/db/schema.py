@@ -654,6 +654,7 @@ review_jobs = Table(
     Column("review_status", review_status, nullable=False, server_default="awaiting_review"),
     Column("synthesis_status", synthesis_status, nullable=False, server_default="not_started"),
     Column("manual_synthesis", Boolean, nullable=False, server_default="false"),
+    Column("automation_created", Boolean, nullable=False, server_default="false"),
     json_column("request_snapshot"),
     json_column("config_snapshot"),
     json_column("result", nullable=True),
@@ -954,6 +955,43 @@ idempotency_keys = Table(
     schema="agent_runner",
 )
 
+remediation_runs = Table(
+    "remediation_runs", metadata, primary_key(),
+    Column("workspace_id", Uuid, ForeignKey("platform.workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("job_id", Uuid, ForeignKey("agent_runner.review_jobs.id", ondelete="CASCADE"), nullable=False),
+    Column("actor_user_id", Uuid, ForeignKey("platform.users.id"), nullable=False),
+    Column("max_rounds", SmallInteger, nullable=False, server_default="2"),
+    Column("round_count", SmallInteger, nullable=False, server_default="0"),
+    Column("status", Text, nullable=False),
+    json_column("findings_snapshot", nullable=True),
+    Column("base_branch", Text, nullable=False),
+    Column("source_head_sha", Text, nullable=False),
+    Column("head_sha", Text),
+    Column("branch_name", Text),
+    Column("pr_number", Integer),
+    Column("pr_url", Text),
+    json_column("required_checks", nullable=True),
+    Column("worker_name", Text),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("error", Text),
+    Column("merged_at", DateTime(timezone=True)),
+    *timestamps(),
+    UniqueConstraint("job_id"),
+    CheckConstraint("max_rounds = 2", name="remediation_max_rounds_two"),
+    CheckConstraint("round_count BETWEEN 0 AND 2", name="remediation_round_count_bounded"),
+    CheckConstraint(
+        "status IN ('queued', 'running', 'awaiting_review', 'awaiting_checks', 'blocked', 'merged', 'failed')",
+        name="remediation_status_valid",
+    ),
+    CheckConstraint(
+        "(pr_number IS NULL AND pr_url IS NULL) OR (pr_number > 0 AND pr_url IS NOT NULL)",
+        name="remediation_pull_request_consistency",
+    ),
+    CheckConstraint("source_head_sha ~ '^[0-9a-f]{40}$'", name="remediation_source_head_format"),
+    CheckConstraint("head_sha IS NULL OR head_sha ~ '^[0-9a-f]{40}$'", name="remediation_head_format"),
+    schema="agent_runner",
+)
+Index("uq_remediation_runs_active_job", remediation_runs.c.job_id, unique=True, postgresql_where=text("status <> 'merged' AND status <> 'failed'"))
 github_poll_state = Table(
     "github_poll_state", metadata,
     Column("repository_id", Uuid, ForeignKey("agent_runner.repositories.id", ondelete="CASCADE"), primary_key=True),

@@ -41,6 +41,7 @@ class JobCreate(BaseModel):
     mode: str = 'standard'
     custom_prompt: str | None = None
     source: str = 'api'
+    automation_created: bool = False
 
 
 class WorkerRegister(BaseModel):
@@ -121,6 +122,7 @@ def create_job(
         workspace_id, payload.repository_id, payload.pr_number, payload.base_branch,
         payload.head_sha, payload.plan_id, _actor(), payload.diff, payload.mode,
         payload.custom_prompt, payload.source, request_id, payload.pr_title, payload.pr_body,
+        payload.automation_created,
     )
 
 

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nexa Prototype — Global Settings workspace</title>
+  <style>
+    :root{--bg:#f4f6fa;--panel:#fff;--text:#1d2739;--muted:#7b8596;--border:#e1e6ee;--primary:#5b57c9;--primary-soft:#efeeff;--success:#18794e;--success-soft:#e7f6ee;--warning:#9b6617;--warning-soft:#fff4dc;--danger:#b03b45;--danger-soft:#fdecee;--info:#286a9c;--info-soft:#e9f3fc;--sidebar:#101827;--shadow:0 5px 18px rgba(30,42,68,.05)}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:12px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button{font:inherit;cursor:pointer}input{font:inherit}.shell{min-height:100vh;display:grid;grid-template-columns:218px 1fr}.sidebar{background:var(--sidebar);color:#fff;padding:22px 16px;position:sticky;top:0;height:100vh}.brand{display:flex;align-items:center;gap:10px;margin-bottom:30px}.brand-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:linear-gradient(135deg,#7772ec,#514bc2);font-weight:800}.brand strong{display:block;font-size:14px}.brand small{color:#8f9bb1;font-size:9px}.nav-label{color:#65748d;font-size:8px;letter-spacing:1.1px;text-transform:uppercase;margin:20px 9px 7px}.nav-item{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:7px;color:#aeb9cb;margin-bottom:3px}.nav-item.active{color:#fff;background:rgba(116,110,235,.18);box-shadow:inset 3px 0 #8c86f3}.nav-item .icon{width:17px;height:17px;border:1px solid currentColor;border-radius:5px;display:grid;place-items:center;font-size:8px;opacity:.8}.main{min-width:0}.topbar{height:56px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 26px;color:var(--muted);font-size:10px}.prototype{padding:5px 9px;border-radius:999px;color:var(--warning);background:var(--warning-soft);font-weight:700}.content{padding:22px 26px 70px;max-width:1540px;margin:0 auto}.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:16px}.eyebrow{color:var(--primary);font-size:9px;font-weight:800;letter-spacing:1px;text-transform:uppercase}h1{margin:4px 0 3px;font-size:23px;letter-spacing:-.6px}.sub{color:var(--muted);font-size:10px}.actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.btn{border:1px solid var(--border);background:#fff;color:#536077;padding:7px 10px;border-radius:6px;font-weight:650;font-size:10px}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.success{background:var(--success);border-color:var(--success);color:#fff}.btn.small{padding:5px 8px;font-size:9px}.card{background:var(--panel);border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow);overflow:hidden}.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:999px;font-size:8px;font-weight:750;background:#edf0f4;color:#667085;white-space:nowrap}.badge.success{color:var(--success);background:var(--success-soft)}.badge.warning{color:var(--warning);background:var(--warning-soft)}.badge.info{color:var(--info);background:var(--info-soft)}.badge.purple{color:var(--primary);background:var(--primary-soft)}.muted{color:var(--muted)}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px}.module-tabs{display:flex;gap:4px;padding:4px;margin-bottom:14px;overflow-x:auto}.module-tabs button{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:8px 12px;border:0;border-radius:7px;color:#697386;background:transparent;font-size:10px;font-weight:700}.module-tabs button.active{color:#fff;background:var(--primary)}.module-tabs button small{font-size:8px;font-weight:500;opacity:.75}.summary-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:12px}.metric{padding:11px 13px}.metric header{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:9px}.metric strong{display:block;margin-top:4px;font-size:18px;letter-spacing:-.3px}.metric small{color:var(--muted);font-size:8px}.block-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}.block{padding:15px}.span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}.block-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}.block-head h2{margin:0;font-size:13px}.block-head p{margin:3px 0 0;color:var(--muted);font-size:9px}.block-title{display:flex;align-items:center;gap:8px}.block-icon{width:27px;height:27px;display:grid;place-items:center;border:1px solid #e2e5f1;border-radius:7px;color:var(--primary);background:var(--primary-soft);font-size:9px;font-weight:800}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #edf0f4}.row:last-child{border-bottom:0}.row strong{display:block;font-size:10px}.row small{display:block;margin-top:2px;color:var(--muted);font-size:8px}.row-actions{display:flex;align-items:center;gap:6px}.mini-actions{display:flex;align-items:center;gap:3px}.mini-actions button{padding:4px 6px;border:1px solid #e1e6ee;border-radius:5px;background:#fff;color:#697386;font-size:8px;line-height:1.2}.mini-actions button:hover{border-color:#b9b5ef;color:var(--primary)}.mini-actions button.danger{color:var(--danger)}.mini-actions button.on{color:var(--success);border-color:#cde7d9;background:var(--success-soft)}.toggle{width:32px;height:18px;border:0;border-radius:999px;background:#cfd5df;position:relative;flex:0 0 auto}.toggle::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .15s}.toggle.on{background:var(--primary)}.toggle.on::after{transform:translateX(14px)}.field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}.field label{color:#4a5569;font-size:9px;font-weight:650}.field input,.field select{width:100%;padding:7px 9px;border:1px solid #dce1e9;border-radius:6px;outline:0;color:#344054;background:#fff;font-size:10px}.callout{padding:10px 11px;border:1px solid #e6e4fb;border-radius:7px;background:#f8f7ff;color:#554fac;font-size:9px}.repo-layout{display:grid;grid-template-columns:190px 1fr;gap:12px}.org-list{border-right:1px solid var(--border);padding-right:12px}.org-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px;border:0;border-radius:7px;background:transparent;color:#536077;text-align:left;font-size:10px;margin-bottom:4px}.org-item.active{color:var(--primary);background:var(--primary-soft);font-weight:700}.org-avatar{width:25px;height:25px;display:grid;place-items:center;border-radius:7px;color:#fff;background:#344054;font-size:9px;font-weight:800}.org-item>span{display:flex;align-items:center;gap:7px}.repo-toolbar{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px}.search{display:flex;align-items:center;gap:6px;height:31px;padding:0 9px;border:1px solid #dce1e9;border-radius:6px;background:#fff;color:#98a1b1;font-size:9px;min-width:220px}.search input{border:0;outline:0;width:100%;color:#344054;background:transparent;font-size:9px}.repo-table{width:100%;border-collapse:collapse}.repo-table th,.repo-table td{padding:8px 7px;border-bottom:1px solid #edf0f4;text-align:left;font-size:9px;vertical-align:middle}.repo-table th{color:#8a94a5;font-size:8px;text-transform:uppercase;letter-spacing:.4px}.repo-table tr:last-child td{border-bottom:0}.repo-name{font-weight:700;color:#344054}.repo-name small{display:block;color:#98a1b1;font-weight:400;font-size:8px}.inline-status{display:flex;align-items:center;gap:5px}.dot{width:6px;height:6px;border-radius:50%;background:#c2414b}.dot.on{background:#22a06b}.compact-list .row{padding:7px 0}.footer-note{margin-top:12px;color:#98a1b1;font-size:8px;text-align:right}.state-panel{margin-top:14px;padding:10px 12px;border:1px dashed #cfd5df;border-radius:8px;background:#fafbfc;color:#536077}.state-panel summary{cursor:pointer;font-size:9px;font-weight:700}.state-panel pre{max-height:180px;overflow:auto;margin:8px 0 0;font-size:9px}
+    @media(max-width:1150px){.shell{grid-template-columns:190px 1fr}.span-4,.span-5,.span-6,.span-7,.span-8{grid-column:span 6}.repo-layout{grid-template-columns:160px 1fr}}
+    @media(max-width:780px){.shell{display:block}.sidebar{display:none}.content{padding:18px 12px 60px}.topbar{padding:0 14px}.summary-strip{grid-template-columns:1fr 1fr}.span-4,.span-5,.span-6,.span-7,.span-8,.span-12{grid-column:span 12}.repo-layout{grid-template-columns:1fr}.org-list{border-right:0;border-bottom:1px solid var(--border);padding:0 0 10px;display:flex;gap:5px;overflow-x:auto}.org-item{width:auto;min-width:130px}.search{min-width:0;flex:1}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">N</div><div><strong>Nexa</strong><small>Assistant Platform</small></div></div>
+    <div class="nav-label">Platform</div>
+    <div class="nav-item"><span class="icon">OV</span> Overview</div>
+    <div class="nav-item active"><span class="icon">S</span> Settings</div>
+    <div class="nav-item"><span class="icon">U</span> Users & Access</div>
+    <div class="nav-item"><span class="icon">F</span> Feature Flags</div>
+    <div class="nav-item"><span class="icon">A</span> Audit Log</div>
+    <div class="nav-label">Modules</div>
+    <div class="nav-item"><span class="icon">PR</span> Agent Runner</div>
+    <div class="nav-item"><span class="icon">W</span> Works Bot</div>
+    <div class="nav-item"><span class="icon">M</span> Message Platform</div>
+    <div class="nav-item"><span class="icon">G</span> Graphify</div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><span>Platform / Settings</span><span class="prototype">PROTOTYPE — GLOBAL SETTINGS</span></header>
+    <div class="content">
+      <div class="page-head">
+        <div><div class="eyebrow">Global Settings</div><h1>Settings</h1><div class="sub">Control modules, integrations, review policy, and operational defaults.</div></div>
+        <div class="actions"><button class="btn" onclick="toast('Prototype: global defaults')">Global defaults</button><button class="btn primary" onclick="toast('Prototype: open setup wizard')">Setup wizard</button></div>
+      </div>
+
+      <nav class="card module-tabs" aria-label="Settings modules">
+        <button class="active" onclick="selectModule('agent')"><span>PR</span> Agent Runner <small>Configured</small></button>
+        <button onclick="selectModule('works')"><span>W</span> Works Bot <small>Not enabled</small></button>
+        <button onclick="selectModule('messages')"><span>M</span> Message Platform <small>Coming soon</small></button>
+        <button onclick="selectModule('graphify')"><span>G</span> Graphify <small>Coming soon</small></button>
+      </nav>
+
+      <div id="moduleContent">
+        <div class="summary-strip">
+          <div class="card metric"><header><span>GitHub organizations</span><span class="badge success">2</span></header><strong>2</strong><small>randcoo · acme-org</small></div>
+          <div class="card metric"><header><span>Connected repositories</span><span class="badge info">Live</span></header><strong id="connectedCount">1</strong><small>of 5 discovered</small></div>
+          <div class="card metric"><header><span>Provider credentials</span><span class="badge warning">1 of 2</span></header><strong>1</strong><small>Qoder connected · Codex optional</small></div>
+          <div class="card metric"><header><span>Reviewer Pods</span><span class="badge warning">0 of 2</span></header><strong>0</strong><small>Fixed Deployment · not started</small></div>
+        </div>
+
+        <div class="block-grid">
+          <section class="card block span-8">
+            <div class="block-head"><div class="block-title"><span class="block-icon">GH</span><div><h2>Workspaces & Repositories</h2><p>Organization → repository → connect</p></div></div><div class="actions"><button class="btn small" onclick="toast('Prototype: new workspace')">New workspace</button><button class="btn small" onclick="toast('Prototype: manage organizations')">Manage orgs</button><button class="btn small" onclick="toast('Prototype: refresh GitHub organizations')">Refresh</button></div></div>
+            <div class="repo-layout">
+              <div class="org-list" id="orgList"></div>
+              <div>
+                <div class="repo-toolbar"><label class="search">⌕<input id="repoSearch" placeholder="Search repositories" oninput="renderRepos()" /></label><button class="btn small primary" onclick="connectAll()">Connect all</button></div>
+                <table class="repo-table"><thead><tr><th>Repository</th><th>Default branch</th><th>Last sync</th><th>Access</th></tr></thead><tbody id="repoRows"></tbody></table>
+              </div>
+            </div>
+          </section>
+
+          <section class="card block span-4">
+            <div class="block-head"><div class="block-title"><span class="block-icon">FF</span><div><h2>Menus & features</h2><p>Global module visibility</p></div></div></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>Agent Runner</strong><small>Show module menu</small></div><div class="row-actions"><button class="toggle on" onclick="toggleFlag('agentRunner')"></button><div class="mini-actions"><button onclick="editRow(this,'Agent Runner menu')">Edit</button><button class="danger" onclick="deleteRow(this,'Agent Runner menu')">Delete</button></div></div></div>
+              <div class="row"><div><strong>Works Bot</strong><small>Show module menu</small></div><div class="row-actions"><button class="toggle" onclick="toggleFlag('worksBot')"></button><div class="mini-actions"><button onclick="editRow(this,'Works Bot menu')">Edit</button><button class="danger" onclick="deleteRow(this,'Works Bot menu')">Delete</button></div></div></div>
+              <div class="row"><div><strong>GitHub Webhook</strong><small>Primary PR events</small></div><div class="row-actions"><button class="toggle on" onclick="toggleFlag('webhook')"></button><div class="mini-actions"><button onclick="editRow(this,'GitHub Webhook')">Edit</button><button class="danger" onclick="deleteRow(this,'GitHub Webhook')">Delete</button></div></div></div>
+              <div class="row"><div><strong>CLI polling</strong><small>Supplemental sync</small></div><div class="row-actions"><button class="toggle" onclick="toggleFlag('polling')"></button><div class="mini-actions"><button onclick="editRow(this,'CLI polling')">Edit</button><button class="danger" onclick="deleteRow(this,'CLI polling')">Delete</button></div></div></div>
+            </div>
+          </section>
+
+          <section class="card block span-5">
+            <div class="block-head"><div class="block-title"><span class="block-icon">AI</span><div><h2>Providers & Models</h2><p>User credentials · Workspace profiles</p></div></div><button class="btn small" onclick="toast('Prototype: add provider')">Add</button></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>Qoder Balanced</strong><small>Qoder · auto · current User</small></div><div class="row-actions"><span class="badge success">Default</span><div class="mini-actions"><button onclick="editRow(this,'Qoder Balanced')">Edit</button><button class="on" onclick="toggleRow(this,'Qoder Balanced')">Disable</button><button class="danger" onclick="deleteRow(this,'Qoder Balanced')">Delete</button></div></div></div>
+              <div class="row"><div><strong>Codex Review</strong><small>Codex · credential required</small></div><div class="row-actions"><span class="badge warning">Draft</span><div class="mini-actions"><button onclick="editRow(this,'Codex Review')">Edit</button><button onclick="toggleRow(this,'Codex Review')">Enable</button><button class="danger" onclick="deleteRow(this,'Codex Review')">Delete</button></div></div></div>
+            </div>
+          </section>
+
+          <section class="card block span-7">
+            <div class="block-head"><div class="block-title"><span class="block-icon">RP</span><div><h2>Review plan</h2><p>Tasks created for each PR</p></div></div><div class="actions"><button class="btn small" onclick="toast('Prototype: edit review plan')">Edit plan</button><button class="btn small primary" onclick="toast('Prototype: add review task')">Add task</button></div></div>
+            <table class="repo-table"><thead><tr><th>Role</th><th>Model</th><th>Prompt / Skill</th><th>Required</th><th>Actions</th></tr></thead><tbody>
+              <tr><td class="repo-name">Security</td><td>Qoder Balanced</td><td>Security Review · security-skill</td><td><button class="toggle on" onclick="toggleRow(this,'Security required')"></button></td><td><div class="mini-actions"><button onclick="editRow(this,'Security task')">Edit</button><button class="on" onclick="toggleRow(this,'Security task')">Disable</button><button class="danger" onclick="deleteRow(this,'Security task')">Delete</button></div></td></tr>
+              <tr><td class="repo-name">Correctness</td><td>Codex Review</td><td>Standard Review · correctness-skill</td><td><button class="toggle on" onclick="toggleRow(this,'Correctness required')"></button></td><td><div class="mini-actions"><button onclick="editRow(this,'Correctness task')">Edit</button><button class="on" onclick="toggleRow(this,'Correctness task')">Disable</button><button class="danger" onclick="deleteRow(this,'Correctness task')">Delete</button></div></td></tr>
+              <tr><td class="repo-name">Tests</td><td>Qoder Balanced</td><td>Test Coverage · test-skill</td><td><button class="toggle" onclick="toggleRow(this,'Tests required')"></button></td><td><div class="mini-actions"><button onclick="editRow(this,'Tests task')">Edit</button><button class="on" onclick="toggleRow(this,'Tests task')">Disable</button><button class="danger" onclick="deleteRow(this,'Tests task')">Delete</button></div></td></tr>
+            </tbody></table>
+          </section>
+
+          <section class="card block span-4">
+            <div class="block-head"><div class="block-title"><span class="block-icon">WK</span><div><h2>Worker Profile & Pods</h2><p>Fixed capacity · one Task per Pod</p></div></div><button class="btn small" onclick="toast('Prototype: edit worker profile')">Edit profile</button></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>reviewer-1</strong><small>Pod 1 · offline</small></div><div class="row-actions"><span class="badge warning">0/1</span><div class="mini-actions"><button class="on" onclick="toggleRow(this,'reviewer-1')">Disable</button><button onclick="editRow(this,'reviewer-1')">Edit</button></div></div></div>
+              <div class="row"><div><strong>reviewer-2</strong><small>Pod 2 · offline</small></div><div class="row-actions"><span class="badge warning">0/1</span><div class="mini-actions"><button class="on" onclick="toggleRow(this,'reviewer-2')">Disable</button><button onclick="editRow(this,'reviewer-2')">Edit</button></div></div></div>
+            </div>
+            <div class="actions" style="margin-top:10px"><button class="btn small" onclick="toast('Prototype: pause')">Pause</button><button class="btn small" onclick="toast('Prototype: drain')">Drain</button></div>
+          </section>
+
+          <section class="card block span-4">
+            <div class="block-head"><div class="block-title"><span class="block-icon">PT</span><div><h2>Prompt Templates</h2><p>Published versions</p></div></div><button class="btn small" onclick="toast('Prototype: new prompt')">New</button></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>Standard Review</strong><small>v3 · 3 languages</small></div><div class="row-actions"><span class="badge success">Published</span><div class="mini-actions"><button onclick="editRow(this,'Standard Review')">Edit</button><button class="on" onclick="toggleRow(this,'Standard Review')">Disable</button><button class="danger" onclick="deleteRow(this,'Standard Review')">Delete</button></div></div></div>
+              <div class="row"><div><strong>Security Review</strong><small>v2 · security focus</small></div><div class="row-actions"><span class="badge success">Published</span><div class="mini-actions"><button onclick="editRow(this,'Security Review')">Edit</button><button class="on" onclick="toggleRow(this,'Security Review')">Disable</button><button class="danger" onclick="deleteRow(this,'Security Review')">Delete</button></div></div></div>
+              <div class="row"><div><strong>Test Coverage</strong><small>v1 · draft</small></div><div class="row-actions"><span class="badge warning">Draft</span><div class="mini-actions"><button onclick="editRow(this,'Test Coverage')">Edit</button><button onclick="toggleRow(this,'Test Coverage')">Enable</button><button class="danger" onclick="deleteRow(this,'Test Coverage')">Delete</button></div></div></div>
+            </div>
+          </section>
+
+          <section class="card block span-4">
+            <div class="block-head"><div class="block-title"><span class="block-icon">SK</span><div><h2>Skill Bundles</h2><p>Verified sources</p></div></div><button class="btn small" onclick="toast('Prototype: install skill')">Install</button></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>security-review</strong><small>Git · 8f2c1a</small></div><div class="row-actions"><span class="badge success">Published</span><div class="mini-actions"><button onclick="editRow(this,'security-review')">Edit</button><button class="on" onclick="toggleRow(this,'security-review')">Disable</button><button class="danger" onclick="deleteRow(this,'security-review')">Delete</button></div></div></div>
+              <div class="row"><div><strong>test-coverage</strong><small>Git · 31bd90</small></div><div class="row-actions"><span class="badge success">Published</span><div class="mini-actions"><button onclick="editRow(this,'test-coverage')">Edit</button><button class="on" onclick="toggleRow(this,'test-coverage')">Disable</button><button class="danger" onclick="deleteRow(this,'test-coverage')">Delete</button></div></div></div>
+              <div class="row"><div><strong>correctness-review</strong><small>Local · draft</small></div><div class="row-actions"><span class="badge warning">Draft</span><div class="mini-actions"><button onclick="editRow(this,'correctness-review')">Edit</button><button onclick="toggleRow(this,'correctness-review')">Enable</button><button class="danger" onclick="deleteRow(this,'correctness-review')">Delete</button></div></div></div>
+            </div>
+          </section>
+
+          <section class="card block span-12">
+            <div class="block-head"><div class="block-title"><span class="block-icon">AU</span><div><h2>Recent audit</h2><p>Latest configuration and security events</p></div></div><div class="actions"><button class="btn small" onclick="toast('Prototype: filter audit')">Filter</button><button class="btn small" onclick="toast('Prototype: export audit')">Export</button><button class="btn small" onclick="toast('Prototype: open audit log')">View all</button></div></div>
+            <div class="compact-list">
+              <div class="row"><div><strong>Provider credential added</strong><small>Qoder · current User · 2 minutes ago</small></div><span class="badge purple">Credential</span></div>
+              <div class="row"><div><strong>Repository connected</strong><small>randcoo/ai-factory · Workspace Nexa Labs</small></div><span class="badge info">GitHub</span></div>
+              <div class="row"><div><strong>Review plan published</strong><small>Security + Correctness required · Tests optional</small></div><span class="badge success">Review</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <details class="state-panel"><summary>Prototype state (in-memory)</summary><pre id="stateJson"></pre></details>
+    </div>
+  </main>
+</div>
+<script>
+const orgs={randcoo:[{name:'ai-factory',branch:'main',sync:'2m',connected:true},{name:'another-repo',branch:'main',sync:'1h',connected:false},{name:'docs-site',branch:'main',sync:'3h',connected:false}],'acme-org':[{name:'platform',branch:'main',sync:'5m',connected:false},{name:'api-gateway',branch:'develop',sync:'1d',connected:false}]};
+const flags={agentRunner:true,worksBot:false,webhook:true,polling:false};
+let currentOrg='randcoo',currentModule='agent';
+const agentContent=document.getElementById('moduleContent').innerHTML;
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function editRow(button,name){toast(`Prototype: edit ${name}`)}
+function toggleRow(button,name){const enabled=button.classList.toggle('on');button.textContent=enabled?'Disable':'Enable';toast(`Prototype: ${enabled?'disabled':'enabled'} ${name}`)}
+function deleteRow(button,name){const row=button.closest('.row,tr');if(row)row.remove();toast(`Prototype: deleted ${name}`)}
+function renderState(){document.getElementById('stateJson').textContent=JSON.stringify({module:currentModule,org:currentOrg,flags,repositories:orgs},null,2);const count=document.getElementById('connectedCount');if(count)count.textContent=Object.values(orgs).flat().filter(r=>r.connected).length}
+function renderOrgs(){document.getElementById('orgList').innerHTML=Object.entries(orgs).map(([name,repos])=>`<button class="org-item ${name===currentOrg?'active':''}" onclick="selectOrg('${name}')"><span><i class="org-avatar">${name.slice(0,2).toUpperCase()}</i>${name}</span><span class="badge">${repos.length}</span></button>`).join('')}
+function renderRepos(){const q=(document.getElementById('repoSearch').value||'').toLowerCase();const rows=orgs[currentOrg].filter(r=>r.name.toLowerCase().includes(q));document.getElementById('repoRows').innerHTML=rows.map(r=>`<tr><td><div class="repo-name">${r.name}<small>${currentOrg}/${r.name}</small></div></td><td class="mono">${r.branch}</td><td class="muted">${r.sync}</td><td><div class="inline-status"><span class="dot ${r.connected?'on':''}"></span><span>${r.connected?'Connected':'Available'}</span><button class="toggle ${r.connected?'on':''}" aria-label="Connect ${r.name}" onclick="toggleRepo('${r.name}')"></button></div><div class="mini-actions" style="margin-top:5px"><button onclick="editRow(this,'${currentOrg}/${r.name}')">Edit</button><button class="danger" onclick="removeRepo('${r.name}')">Remove</button></div></td></tr>`).join('')}
+function selectOrg(name){currentOrg=name;document.getElementById('repoSearch').value='';renderOrgs();renderRepos();renderState()}
+function toggleRepo(name){const repo=orgs[currentOrg].find(r=>r.name===name);repo.connected=!repo.connected;renderRepos();renderState()}
+function removeRepo(name){orgs[currentOrg]=orgs[currentOrg].filter(r=>r.name!==name);renderOrgs();renderRepos();renderState();toast(`Prototype: removed ${currentOrg}/${name}`)}
+function connectAll(){orgs[currentOrg].forEach(r=>r.connected=true);renderRepos();renderState()}
+function toggleFlag(key){flags[key]=!flags[key];document.querySelectorAll('.toggle').forEach(t=>{const row=t.closest('.row');const label=row?.querySelector('strong')?.textContent;if(label==='Agent Runner'&&key==='agentRunner')t.classList.toggle('on',flags[key]);if(label==='Works Bot'&&key==='worksBot')t.classList.toggle('on',flags[key]);if(label==='GitHub Webhook'&&key==='webhook')t.classList.toggle('on',flags[key]);if(label==='CLI polling'&&key==='polling')t.classList.toggle('on',flags[key])});renderState()}
+function selectModule(module){currentModule=module;document.querySelectorAll('.module-tabs button').forEach((b,i)=>b.classList.toggle('active',['agent','works','messages','graphify'][i]===module));document.getElementById('moduleContent').innerHTML=module==='agent'?agentContent:`<div class="card block span-12"><div class="block-head"><div class="block-title"><span class="block-icon">${module==='works'?'W':module==='messages'?'M':'G'}</span><div><h2>${module==='works'?'Works Bot':module==='messages'?'Message Platform':'Graphify'}</h2><p>Global Settings controls this module's menu visibility and defaults.</p></div></div><span class="badge warning">Not configured</span></div><div class="callout">This module is intentionally empty in the prototype. Enable it from Menus & features after its capability design is complete.</div></div>`;if(module==='agent'){renderOrgs();renderRepos()}renderState()}
+function toast(message){alert(message)}
+renderOrgs();renderRepos();renderState();
+</script>
+</body>
+</html>

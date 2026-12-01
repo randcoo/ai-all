@@ -24,6 +24,7 @@ from app.modules.agent_runner.provider_execution import ProviderExecutionError
 from app.modules.agent_runner.synthesis_service import SynthesisError
 from app.modules.agent_runner.publication_contracts import PublicationError
 from app.modules.agent_runner.prompt_templates import PromptTemplateError
+from app.modules.agent_runner.remediation import RemediationError
 from app.modules.agent_runner.review_queue import ReviewQueueError
 from app.modules.agent_runner.skill_bundles import SkillBundleError
 from app.modules.agent_runner.worker import start_workers, stop_workers
@@ -139,6 +140,11 @@ def skill_bundle_error_handler(_: Request, exc: SkillBundleError) -> JSONRespons
 
 @app.exception_handler(ReviewQueueError)
 def review_queue_error_handler(_: Request, exc: ReviewQueueError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
+
+
+@app.exception_handler(RemediationError)
+def remediation_error_handler(_: Request, exc: RemediationError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.problem(), media_type="application/problem+json")
 
 

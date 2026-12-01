@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Nexa Prompt & Skill Manifest Prototype</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --ink: #172033;
+      --muted: #64748b;
+      --line: #dce3ee;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --ok: #13795b;
+      --ok-soft: #e8f7f1;
+      --warn: #9a6700;
+      --warn-soft: #fff7db;
+      --bad: #b42318;
+      --bad-soft: #fff0ee;
+      --code: #111827;
+      --code-ink: #d8e1f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1480px; margin: 0 auto; padding: 28px; }
+    .prototype-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+      padding: 10px 14px;
+      border: 1px solid #c7d2fe;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: #3730a3;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .prototype-banner span:last-child { font-weight: 500; letter-spacing: 0; text-transform: none; }
+    header { margin-bottom: 22px; }
+    h1 { margin: 0 0 8px; font-size: clamp(26px, 3vw, 38px); letter-spacing: -.035em; }
+    h2 { margin: 0 0 12px; font-size: 17px; letter-spacing: -.015em; }
+    h3 { margin: 0 0 8px; font-size: 14px; }
+    p { margin: 0; }
+    .question {
+      max-width: 1000px;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .question strong { color: var(--ink); }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr); gap: 18px; }
+    .stack { display: grid; gap: 18px; }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: 0 8px 24px rgba(23, 32, 51, .035);
+      overflow: hidden;
+    }
+    .panel-body { padding: 18px; }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    .panel-head p { color: var(--muted); font-size: 12px; }
+    .status-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .status-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfe; }
+    .status-card span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+    .status-card strong { display: block; margin-top: 4px; font-size: 15px; }
+    .badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; }
+    .badge.ok { color: var(--ok); background: var(--ok-soft); }
+    .badge.warn { color: var(--warn); background: var(--warn-soft); }
+    .badge.bad { color: var(--bad); background: var(--bad-soft); }
+    .badge.neutral { color: #475569; background: #eef2f7; }
+    .event {
+      margin-top: 12px;
+      padding: 11px 13px;
+      border-left: 3px solid var(--accent);
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: #3730a3;
+    }
+    .event span { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 11px;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 600;
+      transition: background .12s ease, border-color .12s ease;
+    }
+    button:hover { background: #f8fafc; border-color: #b8c3d4; }
+    button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    button.primary:hover { background: #4338ca; }
+    button.danger { border-color: #f0b7b2; color: var(--bad); background: #fffafa; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    .section-label { margin: 16px 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    .validation { display: grid; gap: 8px; }
+    .message { padding: 9px 11px; border-radius: 8px; font-size: 13px; }
+    .message.error { color: var(--bad); background: var(--bad-soft); }
+    .message.warning { color: var(--warn); background: var(--warn-soft); }
+    .message.success { color: var(--ok); background: var(--ok-soft); }
+    .message.neutral { color: var(--muted); background: #f5f7fb; }
+    .message code { font-size: 12px; }
+    .tabs { display: flex; gap: 6px; padding: 10px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+    .tab { flex: 0 0 auto; border: 0; background: transparent; color: var(--muted); }
+    .tab.active { color: var(--accent); background: var(--accent-soft); }
+    .scenario { padding: 18px; }
+    .scenario p { color: var(--muted); }
+    .steps { display: grid; gap: 8px; margin-top: 14px; }
+    .step {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px;
+      text-align: left;
+    }
+    .step-number {
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #eef2f7;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .step.done .step-number { color: var(--ok); background: var(--ok-soft); }
+    .step.current { border-color: #a5b4fc; background: var(--accent-soft); }
+    .step small { color: var(--muted); font-weight: 500; }
+    .code-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    pre {
+      max-height: 430px;
+      margin: 0;
+      padding: 14px;
+      overflow: auto;
+      border-radius: 10px;
+      background: var(--code);
+      color: var(--code-ink);
+      font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      tab-size: 2;
+    }
+    .snapshot-list { display: grid; gap: 10px; }
+    .snapshot-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfe; }
+    .snapshot-card header { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .snapshot-card p { color: var(--muted); font-size: 12px; }
+    .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 10px; margin-top: 10px; font-size: 12px; }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; overflow-wrap: anywhere; }
+    .empty { padding: 18px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); text-align: center; }
+    .history { display: flex; flex-wrap: wrap; gap: 6px; }
+    .history span { padding: 4px 8px; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 11px; }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      margin-top: 10px;
+      padding: 10px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      background: #fff;
+    }
+    .footnote { margin-top: 18px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 1050px) {
+      .grid { grid-template-columns: 1fr; }
+      .status-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+      .shell { padding: 16px; }
+      .status-grid, .code-grid { grid-template-columns: 1fr; }
+      .prototype-banner { align-items: flex-start; flex-direction: column; }
+      .kv { grid-template-columns: 1fr; gap: 2px; }
+      .kv dd { margin-bottom: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="prototype-banner">
+      <span>Prototype · in-memory only</span>
+      <span>No database, credentials, or repository access</span>
+    </div>
+    <header>
+      <h1>Prompt Template &amp; Skill Bundle Manifests</h1>
+      <p class="question"><strong>Question:</strong> can two provider-neutral JSON manifests express versioned review instructions, safe tool/MCP policy, Qoder/Codex adaptations, and an immutable Review Job snapshot without leaking credentials or trusting repository configuration?</p>
+    </header>
+
+    <div class="grid">
+      <div class="stack">
+        <section class="panel" aria-labelledby="state-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="state-title">Current state</h2>
+              <p>Every action re-renders the complete relevant state.</p>
+            </div>
+            <span class="badge neutral" id="step-badge">Step 0</span>
+          </div>
+          <div class="panel-body">
+            <div class="status-grid" id="status-grid"></div>
+            <div class="event" aria-live="polite" id="event"></div>
+            <div class="section-label">Deterministic validation</div>
+            <div class="validation" id="validation"></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="walkthrough-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="walkthrough-title">Guided walkthroughs</h2>
+              <p>Switching tabs resets to a known starting state.</p>
+            </div>
+          </div>
+          <div class="tabs" id="scenario-tabs" role="tablist"></div>
+          <div class="scenario" id="scenario"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="manifests-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="manifests-title">Live manifests</h2>
+              <p>Provider-neutral JSON; adaptations are declarative, not executable.</p>
+            </div>
+          </div>
+          <div class="panel-body code-grid">
+            <div>
+              <h3>Prompt Template</h3>
+              <pre id="prompt-json"></pre>
+            </div>
+            <div>
+              <h3>Skill Bundle</h3>
+              <pre id="skill-json"></pre>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="panel" aria-labelledby="actions-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="actions-title">Free play</h2>
+              <p>Try illegal or awkward transitions.</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="section-label">Provider</div>
+            <div class="button-row">
+              <button type="button" data-action="provider-qoder">Use Qoder</button>
+              <button type="button" data-action="provider-codex">Use Codex</button>
+            </div>
+            <div class="section-label">Prompt variables</div>
+            <div class="button-row">
+              <button type="button" data-action="add-missing">Add undeclared variable</button>
+              <button type="button" data-action="remove-missing">Remove undeclared variable</button>
+            </div>
+            <div class="section-label">Tool and MCP policy</div>
+            <div class="button-row">
+              <button type="button" class="danger" data-action="add-bash">Allow Bash</button>
+              <button type="button" data-action="remove-bash">Remove Bash</button>
+              <button type="button" class="danger" data-action="add-mcp">Trust repository MCP</button>
+              <button type="button" data-action="remove-mcp">Remove repository MCP</button>
+            </div>
+            <div class="section-label">Validation and lifecycle</div>
+            <div class="button-row">
+              <button type="button" data-action="validate">Validate manifests</button>
+              <button type="button" class="primary" data-action="publish">Publish versions</button>
+              <button type="button" class="primary" data-action="snapshot">Create Review Job snapshot</button>
+              <button type="button" data-action="edit-published">Try editing published version</button>
+              <button type="button" data-action="next-version">Create next draft versions</button>
+              <button type="button" data-action="load">Reset example</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="snapshots-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="snapshots-title">Review Job snapshots</h2>
+              <p>Published content stays fixed when new drafts change.</p>
+            </div>
+            <span class="badge neutral" id="snapshot-count">0 snapshots</span>
+          </div>
+          <div class="panel-body">
+            <div class="snapshot-list" id="snapshot-list"></div>
+            <div class="section-label">Latest snapshot JSON</div>
+            <pre id="snapshot-json">No snapshot yet.</pre>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="history-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="history-title">Recent actions</h2>
+              <p>Newest first; state is not persisted.</p>
+            </div>
+          </div>
+          <div class="panel-body history" id="history"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="feedback-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="feedback-title">Human reaction</h2>
+              <p>Capture what feels wrong or impossible.</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <textarea id="feedback" placeholder="For example: Codex should not inherit repository MCP configuration..."></textarea>
+            <div class="button-row" style="margin-top: 10px;">
+              <button type="button" class="primary" data-action="save-feedback">Save reaction in memory</button>
+            </div>
+            <div id="feedback-result" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="footnote">PROTOTYPE: the pure state module is exposed as <code>window.NexaManifestPrototype</code>. The HTML shell is disposable; the validated contract can be lifted into the real Prompt/Skill module.</p>
+  </main>
+
+  <script>
+    const NexaManifestPrototype = (() => {
+      const PROVIDERS = ['qoder', 'codex'];
+      const SAFE_TOOLS = ['Read', 'Grep', 'Glob'];
+      const REQUIRED_VARIABLES = ['repository', 'pull_request_number', 'diff'];
+
+      const clone = value => JSON.parse(JSON.stringify(value));
+      const promptManifest = (state) => ({
+        kind: 'PromptTemplate',
+        schema_version: 1,
+        key: state.prompt.key,
+        version: state.prompt.version,
+        status: state.prompt.status,
+        variables: state.prompt.variables,
+        content: state.prompt.content
+      });
+      const skillManifest = (state) => ({
+        kind: 'SkillBundle',
+        schema_version: 1,
+        key: state.skill.key,
+        version: state.skill.version,
+        status: state.skill.status,
+        skills: state.skill.skills,
+        tools: state.skill.tools,
+        mcp_servers: state.skill.mcp_servers,
+        provider_adaptations: state.skill.provider_adaptations,
+        compatibility: state.skill.compatibility
+      });
+
+      const initialState = () => ({
+        step: 0,
+        provider: 'qoder',
+        prompt: {
+          key: 'pr-review-correctness',
+          version: 3,
+          status: 'draft',
+          variables: {
+            repository: { type: 'string', required: true, description: 'Repository full name' },
+            pull_request_number: { type: 'integer', required: true, description: 'Pull request number' },
+            diff: { type: 'string', required: true, description: 'Backend-generated unified diff' }
+          },
+          content: 'Review {{repository}} pull request #{{pull_request_number}}.\nUse only the supplied diff and read-only repository evidence.\nReturn P0-P3 findings with English, Chinese, and Korean text.\n\n{{diff}}'
+        },
+        skill: {
+          key: 'read-only-review',
+          version: 4,
+          status: 'draft',
+          skills: [
+            { name: 'correctness-review', entry: 'SKILL.md', invocation: 'automatic' }
+          ],
+          tools: { mode: 'allowlist', allow: ['Read', 'Grep', 'Glob'] },
+          mcp_servers: { mode: 'allowlist', allow: [] },
+          provider_adaptations: {
+            qoder: {
+              tools_flag: '--tools',
+              allowed_tools_flag: '--allowed-tools',
+              structured_output: 'embedded_schema',
+              session_flag: '--no-session-persistence'
+            },
+            codex: {
+              permission_profile: 'nexa-review',
+              sandbox: 'read-only',
+              approval_policy: 'never',
+              output_schema_flag: '--output-schema',
+              session_flag: '--ephemeral'
+            }
+          },
+          compatibility: {
+            providers: ['qoder', 'codex'],
+            required_capabilities: ['structured_output', 'repository_read'],
+            forbidden_capabilities: ['write', 'command_network']
+          }
+        },
+        validation: null,
+        published_hashes: null,
+        snapshots: [],
+        feedback: '',
+        activity: ['Safe example loaded']
+      });
+
+      const transition = (state, message, changes = {}) => ({
+        ...clone(state),
+        step: state.step + 1,
+        activity: [message, ...state.activity].slice(0, 8),
+        ...changes
+      });
+
+      const loadExample = () => initialState();
+      const setProvider = (state, provider) => {
+        if (!PROVIDERS.includes(provider)) return state;
+        return transition(state, `Provider changed to ${provider}.`, {
+          provider,
+          validation: null
+        });
+      };
+      const addMissingVariable = (state) => transition(
+        state,
+        'An undeclared {{pull_request_body}} variable was added.',
+        { prompt: { ...clone(state.prompt), content: `${state.prompt.content}\nAlso consider {{pull_request_body}}.` }, validation: null }
+      );
+      const removeMissingVariable = (state) => transition(
+        state,
+        'The undeclared variable was removed.',
+        { prompt: { ...clone(state.prompt), content: state.prompt.content.replace('\nAlso consider {{pull_request_body}}.', '') }, validation: null }
+      );
+      const addBash = (state) => transition(
+        state,
+        'Bash was added to the tool allowlist.',
+        { skill: { ...clone(state.skill), tools: { ...state.skill.tools, allow: [...new Set([...state.skill.tools.allow, 'Bash'])] } }, validation: null }
+      );
+      const removeBash = (state) => transition(
+        state,
+        'Bash was removed from the tool allowlist.',
+        { skill: { ...clone(state.skill), tools: { ...state.skill.tools, allow: state.skill.tools.allow.filter(tool => tool !== 'Bash') } }, validation: null }
+      );
+      const addRepositoryMcp = (state) => transition(
+        state,
+        'A repository-owned MCP server was added.',
+        { skill: { ...clone(state.skill), mcp_servers: { ...state.skill.mcp_servers, allow: [...state.skill.mcp_servers.allow, { id: 'repository-mcp', trust: 'repository', enabled: true }] } }, validation: null }
+      );
+      const removeRepositoryMcp = (state) => transition(
+        state,
+        'The repository-owned MCP server was removed.',
+        { skill: { ...clone(state.skill), mcp_servers: { ...state.skill.mcp_servers, allow: state.skill.mcp_servers.allow.filter(server => server.id !== 'repository-mcp') } }, validation: null }
+      );
+
+      const validate = (state) => {
+        const errors = [];
+        const warnings = [];
+        const declared = Object.keys(state.prompt.variables);
+        const referenced = [...new Set([...state.prompt.content.matchAll(/{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}/g)].map(match => match[1]))];
+        for (const name of referenced) {
+          if (!declared.includes(name)) errors.push({ code: 'PROMPT_UNDECLARED_VARIABLE', message: `Prompt references undeclared variable {{${name}}}.` });
+        }
+        for (const name of REQUIRED_VARIABLES) {
+          if (!declared.includes(name)) errors.push({ code: 'PROMPT_REQUIRED_VARIABLE', message: `Prompt is missing required variable ${name}.` });
+        }
+        if (state.skill.tools.mode !== 'allowlist') errors.push({ code: 'TOOL_MODE', message: 'Tool policy must use allowlist mode.' });
+        if (!state.skill.tools.allow.length) errors.push({ code: 'TOOL_EMPTY', message: 'Read-only review requires at least one approved read tool.' });
+        for (const tool of state.skill.tools.allow) {
+          if (!SAFE_TOOLS.includes(tool)) errors.push({ code: 'TOOL_FORBIDDEN', message: `${tool} is outside the read-only review policy.` });
+        }
+        if (state.skill.mcp_servers.mode !== 'allowlist') errors.push({ code: 'MCP_MODE', message: 'MCP policy must use allowlist mode.' });
+        for (const server of state.skill.mcp_servers.allow) {
+          if (server.trust !== 'workspace') errors.push({ code: 'MCP_UNTRUSTED', message: `MCP server ${server.id} is not Workspace-approved.` });
+          if (!server.enabled) warnings.push({ code: 'MCP_DISABLED', message: `MCP server ${server.id} is allowlisted but disabled.` });
+        }
+        if (!state.skill.compatibility.providers.includes(state.provider)) errors.push({ code: 'PROVIDER_UNSUPPORTED', message: `${state.provider} is not listed as compatible.` });
+        if (!state.skill.provider_adaptations[state.provider]) errors.push({ code: 'PROVIDER_ADAPTATION', message: `No ${state.provider} adaptation is declared.` });
+        if (state.provider === 'codex' && state.skill.tools.allow.includes('Bash')) warnings.push({ code: 'CODEX_NO_TOOL_PARITY', message: 'Codex cannot reproduce the Qoder Read/Grep/Glob flag allowlist; the permission profile remains authoritative.' });
+        const result = { valid: errors.length === 0, provider: state.provider, errors, warnings };
+        return transition(state, result.valid ? 'Manifests passed deterministic validation.' : 'Validation found blocking errors.', { validation: result });
+      };
+
+      const publish = (state, hashes) => {
+        const checked = validate(state);
+        if (!checked.validation.valid) return transition(state, 'Publish blocked: fix validation errors first.', { validation: checked.validation });
+        return transition(state, 'Prompt and Skill versions published; published content is now immutable.', {
+          prompt: { ...clone(state.prompt), status: 'published' },
+          skill: { ...clone(state.skill), status: 'published' },
+          published_hashes: { prompt: hashes.prompt, skill: hashes.skill },
+          validation: { ...checked.validation, valid: true, errors: [], warnings: [...checked.validation.warnings, { code: 'PUBLISHED_IMMUTABLE', message: 'Create a new version to change published content.' }] }
+        });
+      };
+
+      const tryEditPublished = (state) => {
+        if (state.prompt.status !== 'published' || state.skill.status !== 'published') {
+          return transition(state, 'Nothing to block: these versions are still drafts.', {});
+        }
+        return transition(state, 'Edit blocked: published versions are immutable. Create the next draft version instead.', {
+          validation: {
+            valid: false,
+            provider: state.provider,
+            errors: [{ code: 'VERSION_IMMUTABLE', message: 'Published Prompt and Skill versions cannot be edited.' }],
+            warnings: []
+          }
+        });
+      };
+
+      const createNextVersion = (state) => {
+        if (state.prompt.status !== 'published' || state.skill.status !== 'published') {
+          return transition(state, 'Publish both current versions before creating the next draft.', {});
+        }
+        return transition(state, 'New draft versions created; existing Review Job snapshots remain unchanged.', {
+          prompt: { ...clone(state.prompt), version: state.prompt.version + 1, status: 'draft' },
+          skill: { ...clone(state.skill), version: state.skill.version + 1, status: 'draft' },
+          published_hashes: null,
+          validation: null,
+          snapshots: clone(state.snapshots)
+        });
+      };
+
+      const snapshotJob = (state, hashes) => {
+        const checked = validate(state);
+        if (!checked.validation.valid) return transition(state, 'Snapshot blocked: manifests are invalid.', { validation: checked.validation });
+        if (state.prompt.status !== 'published' || state.skill.status !== 'published') return transition(state, 'Snapshot blocked: publish both versions first.', { validation: checked.validation });
+        if (!state.published_hashes || state.published_hashes.prompt !== hashes.prompt || state.published_hashes.skill !== hashes.skill) {
+          return transition(state, 'Snapshot blocked: content hash does not match the published version.', {
+            validation: { valid: false, provider: state.provider, errors: [{ code: 'HASH_MISMATCH', message: 'Published content changed without a new version.' }], warnings: [] }
+          });
+        }
+        const number = state.snapshots.length + 1;
+        const snapshot = {
+          snapshot_id: `review-snapshot-${number}`,
+          repository: 'randcoo/ai-factory',
+          pull_request_number: 1,
+          head_sha: '0123456789abcdef0123456789abcdef01234567',
+          provider: {
+            code: state.provider,
+            model_profile_id: '0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d22',
+            adaptation: clone(state.skill.provider_adaptations[state.provider])
+          },
+          credential_snapshot: {
+            provider_credential_id: '0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d30',
+            owner_user_id: '0195f4c2-8a3e-7b10-9c2d-6e5a4b3c2d31',
+            version: 2,
+            kek_version: '2026-11',
+            status_snapshot: 'active'
+          },
+          prompt_snapshot: {
+            key: state.prompt.key,
+            version: state.prompt.version,
+            content_hash: hashes.prompt,
+            variables_schema: clone(state.prompt.variables),
+            resolved_variables: {
+              repository: 'randcoo/ai-factory',
+              pull_request_number: 1,
+              diff: '<backend-generated unified diff>'
+            }
+          },
+          skill_snapshot: {
+            key: state.skill.key,
+            version: state.skill.version,
+            manifest_hash: hashes.skill,
+            tools: clone(state.skill.tools),
+            mcp_servers: clone(state.skill.mcp_servers),
+            skills: clone(state.skill.skills),
+            compatibility: clone(state.skill.compatibility)
+          },
+          secret_material: 'excluded'
+        };
+        return transition(state, `Review Job snapshot ${number} created from immutable published versions.`, {
+          snapshots: [...clone(state.snapshots), snapshot],
+          validation: checked.validation
+        });
+      };
+
+      const saveFeedback = (state, feedback) => transition(state, 'Human reaction saved in memory only.', { feedback });
+
+      return Object.freeze({
+        initialState,
+        loadExample,
+        setProvider,
+        addMissingVariable,
+        removeMissingVariable,
+        addBash,
+        removeBash,
+        addRepositoryMcp,
+        removeRepositoryMcp,
+        validate,
+        publish,
+        tryEditPublished,
+        createNextVersion,
+        snapshotJob,
+        saveFeedback,
+        promptManifest,
+        skillManifest
+      });
+    })();
+    window.NexaManifestPrototype = NexaManifestPrototype;
+  </script>
+
+  <script>
+    const model = window.NexaManifestPrototype;
+    let state = model.initialState();
+    let activeScenario = 'happy';
+    let scenarioStep = 0;
+
+    const scenarios = [
+      {
+        id: 'happy',
+        title: 'Publish and snapshot',
+        description: 'Follow the normal path from safe drafts to a Review Job snapshot. Notice that the snapshot contains a credential reference, never Secret material.',
+        steps: [
+          { label: 'Validate the Qoder example', action: 'validate' },
+          { label: 'Publish both versions', action: 'publish' },
+          { label: 'Create a Review Job snapshot', action: 'snapshot' }
+        ]
+      },
+      {
+        id: 'variables',
+        title: 'Missing variable',
+        description: 'An undeclared prompt variable looks harmless but makes rendering nondeterministic. Validation must block publication until the declaration is repaired.',
+        steps: [
+          { label: 'Add an undeclared variable', action: 'add-missing' },
+          { label: 'Validate and observe the block', action: 'validate' },
+          { label: 'Remove the undeclared variable', action: 'remove-missing' },
+          { label: 'Validate again', action: 'validate' }
+        ]
+      },
+      {
+        id: 'tools',
+        title: 'Unsafe tool and Provider switch',
+        description: 'Bash is outside Nexa read-only review policy. Switching to Codex also exposes the lack of Qoder-style tool flag parity; the permission profile must carry the boundary.',
+        steps: [
+          { label: 'Allow Bash', action: 'add-bash' },
+          { label: 'Validate for Qoder', action: 'validate' },
+          { label: 'Switch to Codex', action: 'provider-codex' },
+          { label: 'Validate for Codex', action: 'validate' },
+          { label: 'Remove Bash', action: 'remove-bash' },
+          { label: 'Validate the repaired policy', action: 'validate' }
+        ]
+      },
+      {
+        id: 'mcp',
+        title: 'Untrusted repository MCP',
+        description: 'Repository-defined MCP configuration is untrusted. The manifest may name only Workspace-approved servers; repository trust must fail closed.',
+        steps: [
+          { label: 'Trust repository MCP', action: 'add-mcp' },
+          { label: 'Validate and observe the block', action: 'validate' },
+          { label: 'Remove repository MCP', action: 'remove-mcp' },
+          { label: 'Validate the repaired policy', action: 'validate' }
+        ]
+      },
+      {
+        id: 'immutability',
+        title: 'Published means immutable',
+        description: 'Try to edit a published version, then create a new draft. The earlier snapshot must keep its original content hashes and Provider adaptation.',
+        steps: [
+          { label: 'Publish both versions', action: 'publish' },
+          { label: 'Create a Review Job snapshot', action: 'snapshot' },
+          { label: 'Try editing the published version', action: 'edit-published' },
+          { label: 'Create next draft versions', action: 'next-version' },
+          { label: 'Add a new undeclared variable', action: 'add-missing' },
+          { label: 'Validate the new draft', action: 'validate' }
+        ]
+      }
+    ];
+
+    const escapeHtml = value => String(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#039;');
+
+    async function hashText(value) {
+      const bytes = new TextEncoder().encode(value);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return `sha256:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
+    }
+
+    async function contentHashes() {
+      const promptPayload = {
+        kind: 'PromptTemplate',
+        schema_version: 1,
+        key: state.prompt.key,
+        version: state.prompt.version,
+        variables: state.prompt.variables,
+        content: state.prompt.content
+      };
+      const skillPayload = model.skillManifest(state);
+      delete skillPayload.status;
+      return {
+        prompt: await hashText(JSON.stringify(promptPayload)),
+        skill: await hashText(JSON.stringify(skillPayload))
+      };
+    }
+
+    function statusBadge(status) {
+      const tone = status === 'published' ? 'ok' : status === 'draft' ? 'warn' : 'neutral';
+      return `<span class="badge ${tone}">${escapeHtml(status)}</span>`;
+    }
+
+    function validationBadge() {
+      if (!state.validation) return '<span class="badge neutral">not checked</span>';
+      return state.validation.valid
+        ? '<span class="badge ok">valid</span>'
+        : `<span class="badge bad">${state.validation.errors.length} blocked</span>`;
+    }
+
+    function renderStatus() {
+      document.getElementById('step-badge').textContent = `Step ${state.step}`;
+      document.getElementById('status-grid').innerHTML = `
+        <div class="status-card"><span>Prompt</span><strong>v${state.prompt.version} ${statusBadge(state.prompt.status)}</strong></div>
+        <div class="status-card"><span>Skill</span><strong>v${state.skill.version} ${statusBadge(state.skill.status)}</strong></div>
+        <div class="status-card"><span>Provider</span><strong>${escapeHtml(state.provider)}</strong></div>
+        <div class="status-card"><span>Validation</span><strong>${validationBadge()}</strong></div>
+        <div class="status-card"><span>Snapshots</span><strong>${state.snapshots.length}</strong></div>
+      `;
+      document.getElementById('event').innerHTML = `<span>Latest action</span>${escapeHtml(state.activity[0])}`;
+    }
+
+    function renderValidation() {
+      const target = document.getElementById('validation');
+      if (!state.validation) {
+        target.innerHTML = '<div class="message neutral">Run validation to check variables, tool/MCP trust, Provider compatibility, and lifecycle rules.</div>';
+        return;
+      }
+      const items = [];
+      if (state.validation.valid) items.push('<div class="message success">No blocking errors. This manifest pair can be published.</div>');
+      for (const error of state.validation.errors) items.push(`<div class="message error"><strong>${escapeHtml(error.code)}</strong><br>${escapeHtml(error.message)}</div>`);
+      for (const warning of state.validation.warnings) items.push(`<div class="message warning"><strong>${escapeHtml(warning.code)}</strong><br>${escapeHtml(warning.message)}</div>`);
+      target.innerHTML = items.join('');
+    }
+
+    function renderScenarios() {
+      const tabs = document.getElementById('scenario-tabs');
+      tabs.innerHTML = scenarios.map(scenario => `
+        <button type="button" class="tab ${scenario.id === activeScenario ? 'active' : ''}" role="tab" aria-selected="${scenario.id === activeScenario}" data-scenario="${scenario.id}">${escapeHtml(scenario.title)}</button>
+      `).join('');
+      const scenario = scenarios.find(item => item.id === activeScenario);
+      document.getElementById('scenario').innerHTML = `
+        <h3>${escapeHtml(scenario.title)}</h3>
+        <p>${escapeHtml(scenario.description)}</p>
+        <div class="steps">
+          ${scenario.steps.map((step, index) => `
+            <button type="button" class="step ${index < scenarioStep ? 'done' : ''} ${index === scenarioStep ? 'current' : ''}" data-step-action="${step.action}" ${index !== scenarioStep ? 'disabled' : ''}>
+              <span class="step-number">${index < scenarioStep ? '✓' : index + 1}</span>
+              <span>${escapeHtml(step.label)}</span>
+              <small>${index < scenarioStep ? 'done' : index === scenarioStep ? 'run next' : 'waiting'}</small>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderManifests() {
+      document.getElementById('prompt-json').textContent = JSON.stringify(model.promptManifest(state), null, 2);
+      document.getElementById('skill-json').textContent = JSON.stringify(model.skillManifest(state), null, 2);
+    }
+
+    function renderSnapshots() {
+      const count = state.snapshots.length;
+      document.getElementById('snapshot-count').textContent = `${count} snapshot${count === 1 ? '' : 's'}`;
+      const list = document.getElementById('snapshot-list');
+      if (!count) {
+        list.innerHTML = '<div class="empty">Publish both versions, then create a snapshot.</div>';
+      } else {
+        list.innerHTML = state.snapshots.map(snapshot => `
+          <article class="snapshot-card">
+            <header><strong>${escapeHtml(snapshot.snapshot_id)}</strong><span class="badge ok">immutable</span></header>
+            <p>${escapeHtml(snapshot.repository)} #${snapshot.pull_request_number} · ${escapeHtml(snapshot.provider.code)}</p>
+            <dl class="kv">
+              <dt>Prompt</dt><dd>${escapeHtml(snapshot.prompt_snapshot.key)} v${snapshot.prompt_snapshot.version}</dd>
+              <dt>Skill</dt><dd>${escapeHtml(snapshot.skill_snapshot.key)} v${snapshot.skill_snapshot.version}</dd>
+              <dt>Credential</dt><dd>reference v${snapshot.credential_snapshot.version}; Secret excluded</dd>
+              <dt>Prompt hash</dt><dd>${escapeHtml(snapshot.prompt_snapshot.content_hash)}</dd>
+              <dt>Skill hash</dt><dd>${escapeHtml(snapshot.skill_snapshot.manifest_hash)}</dd>
+            </dl>
+          </article>
+        `).join('');
+      }
+      document.getElementById('snapshot-json').textContent = count ? JSON.stringify(state.snapshots[count - 1], null, 2) : 'No snapshot yet.';
+    }
+
+    function renderHistory() {
+      document.getElementById('history').innerHTML = state.activity.map(item => `<span>${escapeHtml(item)}</span>`).join('');
+    }
+
+    function renderFeedback() {
+      const result = document.getElementById('feedback-result');
+      if (!state.feedback) {
+        result.innerHTML = '';
+        return;
+      }
+      result.innerHTML = `<div class="message success" style="margin-top: 12px;"><strong>Captured in memory</strong><br>${escapeHtml(state.feedback)}</div>`;
+    }
+
+    function render() {
+      renderStatus();
+      renderValidation();
+      renderScenarios();
+      renderManifests();
+      renderSnapshots();
+      renderHistory();
+      renderFeedback();
+    }
+
+    async function perform(action) {
+      if (action === 'load') state = model.loadExample();
+      if (action === 'provider-qoder') state = model.setProvider(state, 'qoder');
+      if (action === 'provider-codex') state = model.setProvider(state, 'codex');
+      if (action === 'add-missing') state = model.addMissingVariable(state);
+      if (action === 'remove-missing') state = model.removeMissingVariable(state);
+      if (action === 'add-bash') state = model.addBash(state);
+      if (action === 'remove-bash') state = model.removeBash(state);
+      if (action === 'add-mcp') state = model.addRepositoryMcp(state);
+      if (action === 'remove-mcp') state = model.removeRepositoryMcp(state);
+      if (action === 'validate') state = model.validate(state);
+      if (action === 'publish') state = model.publish(state, await contentHashes());
+      if (action === 'snapshot') state = model.snapshotJob(state, await contentHashes());
+      if (action === 'edit-published') state = model.tryEditPublished(state);
+      if (action === 'next-version') state = model.createNextVersion(state);
+      if (action === 'save-feedback') state = model.saveFeedback(state, document.getElementById('feedback').value.trim());
+      render();
+    }
+
+    document.addEventListener('click', async event => {
+      const scenarioButton = event.target.closest('[data-scenario]');
+      if (scenarioButton) {
+        activeScenario = scenarioButton.dataset.scenario;
+        scenarioStep = 0;
+        state = model.loadExample();
+        render();
+        return;
+      }
+      const stepButton = event.target.closest('[data-step-action]');
+      if (stepButton && !stepButton.disabled) {
+        await perform(stepButton.dataset.stepAction);
+        scenarioStep += 1;
+        render();
+        return;
+      }
+      const actionButton = event.target.closest('[data-action]');
+      if (actionButton) await perform(actionButton.dataset.action);
+    });
+
+    render();
+  </script>
+</body>
+</html>

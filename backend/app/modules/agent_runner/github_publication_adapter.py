@@ -367,6 +367,87 @@ class GhesPublicationAdapter:
         )
         return self._publication_result(data, "review")
 
+    def create_branch(self, repository_id: str, branch_name: str, source_sha: str) -> None:
+        if not branch_name.startswith("nexa/remediation/") or not _SHA.fullmatch(source_sha):
+            raise PublicationError(400, "remediation.target_invalid", "Remediation branch or source commit is invalid")
+        target = self._target(repository_id)
+        self._request(
+            target, "POST", f"{self._repository_path(target)}/git/refs",
+            {"ref": f"refs/heads/{branch_name}", "sha": source_sha},
+        )
+
+    def create_remediation_commit(
+        self, repository_id: str, branch_name: str, parent_sha: str,
+        files: dict[str, str], message: str,
+    ) -> str:
+        if not branch_name.startswith("nexa/remediation/") or not _SHA.fullmatch(parent_sha) or not files:
+            raise PublicationError(400, "remediation.target_invalid", "Remediation commit input is invalid")
+        target = self._target(repository_id)
+        base = f"{self._repository_path(target)}/git"
+        tree = []
+        for path, content in files.items():
+            blob = self._request(target, "POST", f"{base}/blobs", {"content": content, "encoding": "utf-8"})
+            if not isinstance(blob, dict) or not blob.get("sha"):
+                raise PublicationError(502, "github.invalid_response", "GitHub returned invalid blob data")
+            tree.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        created_tree = self._request(target, "POST", f"{base}/trees", {"base_tree": parent_sha, "tree": tree})
+        if not isinstance(created_tree, dict) or not created_tree.get("sha"):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid tree data")
+        commit = self._request(target, "POST", f"{base}/commits", {
+            "message": message, "tree": created_tree["sha"], "parents": [parent_sha],
+        })
+        if not isinstance(commit, dict) or not _SHA.fullmatch(str(commit.get("sha", ""))):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid commit data")
+        self._request(target, "PATCH", f"{base}/refs/heads/{quote(branch_name, safe='/')}", {"sha": commit["sha"], "force": False})
+        return commit["sha"]
+
+    def create_remediation_pull_request(
+        self, repository_id: str, base_branch: str, branch_name: str,
+        title: str, body: str,
+    ) -> dict[str, Any]:
+        if not branch_name.startswith("nexa/remediation/") or not body.startswith("<!-- nexa:remediation -->"):
+            raise PublicationError(400, "remediation.marker_required", "A Nexa remediation PR marker is required")
+        target = self._target(repository_id)
+        data = self._request(target, "POST", f"{self._repository_path(target)}/pulls", {
+            "title": title, "body": body, "base": base_branch, "head": branch_name,
+        })
+        if not isinstance(data, dict) or not isinstance(data.get("number"), int) or not data.get("html_url"):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid pull request data")
+        return {"number": data["number"], "html_url": data["html_url"]}
+
+    def get_remediation_pull_request(self, repository_id: str, pr_number: int) -> dict[str, Any]:
+        target = self._target(repository_id)
+        data = self._request(target, "GET", f"{self._repository_path(target)}/pulls/{pr_number}")
+        if not isinstance(data, dict) or not isinstance(data.get("state"), str):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid pull request data")
+        body = data.get("body")
+        if not isinstance(body, str) or not self._contains_exact_marker(body, "<!-- nexa:remediation -->"):
+            raise PublicationError(409, "remediation.pr_not_automation_created", "Pull request lacks the Nexa remediation marker")
+        return {
+            "state": data["state"], "merged": data.get("merged") is True,
+            "head_sha": data.get("head", {}).get("sha"), "body": body,
+        }
+
+    def get_required_checks(self, repository_id: str, head_sha: str, names: list[str]) -> dict[str, str]:
+        if not names or not _SHA.fullmatch(head_sha):
+            raise PublicationError(400, "remediation.checks_required", "At least one required check and a valid Head SHA are required")
+        target = self._target(repository_id)
+        data = self._request(
+            target, "GET",
+            f"{self._repository_path(target)}/commits/{head_sha}/check-runs?per_page=100&filter=latest",
+        )
+        if not isinstance(data, dict) or not isinstance(data.get("check_runs"), list):
+            raise PublicationError(502, "github.invalid_response", "GitHub returned invalid check data")
+        statuses = {run.get("name"): run.get("conclusion") or run.get("status") for run in data["check_runs"] if isinstance(run, dict)}
+        return {name: statuses.get(name, "missing") for name in names}
+
+    def merge_remediation_pull_request(self, repository_id: str, pr_number: int, head_sha: str) -> bool:
+        target = self._target(repository_id)
+        data = self._request(target, "PUT", f"{self._repository_path(target)}/pulls/{pr_number}/merge", {
+            "merge_method": "squash", "sha": head_sha,
+        })
+        return isinstance(data, dict) and data.get("merged") is True
+
     @staticmethod
     def _publication_result(data: Any, kind: str) -> dict[str, Any]:
         if not isinstance(data, dict) or not data.get("id") or not data.get("html_url"):
